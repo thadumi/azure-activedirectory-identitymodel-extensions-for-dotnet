@@ -1,0 +1,311 @@
+// Copyright (c) Microsoft Corporation. All rights reserved.
+// Licensed under the MIT License.
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.IdentityModel.TestUtils;
+using Microsoft.IdentityModel.Tokens;
+using Xunit;
+
+namespace Microsoft.IdentityModel.JsonWebTokens.Tests
+{
+    public class JsonWebTokenValidatorTests
+    {
+        public static TheoryData<string, bool, bool> ValidationCases
+        {
+            get
+            {
+                var cases = new TheoryData<string, bool, bool>();
+                foreach (string scenario in new[] { "valid", "issuer", "audience", "expired", "not-yet-valid", "algorithm", "signature", "key", "type", "unsigned", "missing-expiration", "malformed", "empty" })
+                    foreach (bool encrypted in new[] { false, true })
+                        foreach (bool signatureLast in new[] { false, true })
+                            cases.Add(scenario, encrypted, signatureLast);
+
+                return cases;
+            }
+        }
+
+        [Theory, MemberData(nameof(ValidationCases), DisableDiscoveryEnumeration = true)]
+        public async Task ValidateToken_MatchesExistingHandler(string scenario, bool encrypted, bool signatureLast)
+        {
+            // Arrange
+            var handler = new JsonWebTokenHandler { SetDefaultTimesOnTokenCreation = false };
+            var parameters = CreateParameters();
+            parameters.ValidateSignatureLast = signatureLast;
+            var descriptor = CreateDescriptor();
+            if (encrypted)
+            {
+                descriptor.EncryptingCredentials = Default.SymmetricEncryptingCredentials;
+                parameters.TokenDecryptionKey = descriptor.EncryptingCredentials.Key;
+                parameters.ValidAlgorithms = new[] { SecurityAlgorithms.HmacSha256, descriptor.EncryptingCredentials.Enc };
+            }
+
+            switch (scenario)
+            {
+                case "issuer": parameters.ValidIssuer = "other-issuer"; break;
+                case "audience": parameters.ValidAudience = "other-audience"; break;
+                case "expired": descriptor.NotBefore = DateTime.UtcNow.AddHours(-2); descriptor.Expires = DateTime.UtcNow.AddHours(-1); break;
+                case "not-yet-valid": descriptor.NotBefore = DateTime.UtcNow.AddHours(1); descriptor.Expires = DateTime.UtcNow.AddHours(2); break;
+                case "algorithm": parameters.ValidAlgorithms = new[] { SecurityAlgorithms.HmacSha512, SecurityAlgorithms.Aes128CbcHmacSha256 }; break;
+                case "signature": parameters.IssuerSigningKey = Default.SymmetricEncryptionKey256_2; break;
+                case "key": parameters.IssuerSigningKey = null; parameters.TryAllIssuerSigningKeys = false; break;
+                case "type": parameters.ValidTypes = new[] { "other-type" }; break;
+                case "unsigned": descriptor.SigningCredentials = null; break;
+                case "missing-expiration": descriptor.Expires = null; break;
+            }
+
+            string token = scenario == "empty" ? string.Empty : scenario == "malformed" ? "not-a-token" : handler.CreateToken(descriptor);
+            var validator = new JsonWebTokenValidator(parameters);
+
+            // Act
+            TokenValidationResult actual = validator.ValidateToken(token.AsSpan());
+            TokenValidationResult expected = await handler.ValidateTokenAsync(token, parameters);
+
+            // Assert
+            Assert.True(actual.IsValid == (scenario == "valid"), actual.Exception?.ToString());
+            Assert.Equal(expected.IsValid, actual.IsValid);
+            Assert.Equal(expected.Exception?.GetType(), actual.Exception?.GetType());
+            if (actual.IsValid)
+            {
+                Assert.Equal(expected.TokenType, actual.TokenType);
+                Assert.Equal(expected.ClaimsIdentity.Claims.Select(c => (c.Type, c.Value, c.Issuer)), actual.ClaimsIdentity.Claims.Select(c => (c.Type, c.Value, c.Issuer)));
+            }
+        }
+
+        [Fact]
+        public void Constructor_SnapshotsSettingsAndCollections()
+        {
+            // Arrange
+            var issuers = new List<string> { "issuer" };
+            var audiences = new List<string> { "audience" };
+            var algorithms = new List<string> { SecurityAlgorithms.HmacSha256 };
+            var keys = new List<SecurityKey> { Default.SymmetricSigningKey };
+            var parameters = new TokenValidationParameters
+            {
+                ValidIssuers = issuers,
+                ValidAudiences = audiences,
+                ValidAlgorithms = algorithms,
+                IssuerSigningKeys = keys
+            };
+            var validator = new JsonWebTokenValidator(parameters);
+            string token = new JsonWebTokenHandler().CreateToken(CreateDescriptor());
+
+            // Act
+            issuers.Clear();
+            audiences.Clear();
+            algorithms.Clear();
+            keys.Clear();
+            parameters.ValidTypes = new[] { "other-type" };
+            parameters.IssuerValidator = (_, _, _) => throw new InvalidOperationException("Must not execute.");
+            TokenValidationResult result = validator.ValidateToken(token.AsSpan());
+
+            // Assert
+            Assert.True(result.IsValid, result.Exception?.ToString());
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Constructor_RejectsConfigurationManagerWithoutCallingIt(bool onActor)
+        {
+            // Arrange
+            var manager = new TrackingConfigurationManager();
+            var parameters = CreateParameters();
+            if (onActor)
+            {
+                parameters.ValidateActor = true;
+                parameters.ActorValidationParameters = CreateParameters();
+                parameters.ActorValidationParameters.ConfigurationManager = manager;
+            }
+            else
+            {
+                parameters.ConfigurationManager = manager;
+            }
+
+            // Act
+            var exception = Assert.Throws<NotSupportedException>(() => new JsonWebTokenValidator(parameters));
+
+            // Assert
+            Assert.Contains(nameof(parameters.ConfigurationManager), exception.Message);
+            Assert.Equal(0, manager.Calls);
+        }
+
+        [Theory]
+        [InlineData("issuer")]
+        [InlineData("async-issuer")]
+        [InlineData("key-resolver")]
+        [InlineData("decryption-resolver")]
+        [InlineData("replay")]
+        [InlineData("refresh")]
+        [InlineData("lkg")]
+        public void Constructor_RejectsUnsupportedBehavior(string behavior)
+        {
+            // Arrange
+            var parameters = CreateParameters();
+            bool called = false;
+            switch (behavior)
+            {
+                case "issuer": parameters.IssuerValidator = (issuer, _, _) => { called = true; return issuer; }; break;
+                case "async-issuer": parameters.IssuerValidatorAsync = (issuer, _, _) => { called = true; return new ValueTask<string>(issuer); }; break;
+                case "key-resolver": parameters.IssuerSigningKeyResolver = (_, _, _, _) => { called = true; return Array.Empty<SecurityKey>(); }; break;
+                case "decryption-resolver": parameters.TokenDecryptionKeyResolver = (_, _, _, _) => { called = true; return Array.Empty<SecurityKey>(); }; break;
+                case "replay": parameters.ValidateTokenReplay = true; break;
+                case "refresh": parameters.RefreshBeforeValidation = true; break;
+                case "lkg": parameters.ValidateWithLKG = true; break;
+            }
+
+            // Act
+            Assert.Throws<NotSupportedException>(() => new JsonWebTokenValidator(parameters));
+
+            // Assert
+            Assert.False(called);
+        }
+
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(true, false)]
+        [InlineData(false, true)]
+        [InlineData(true, true)]
+        public void ValidateToken_ValidatesActorAgainstCapturedLocalSettings(bool invalidActor, bool encryptedActor)
+        {
+            // Arrange
+            var handler = new JsonWebTokenHandler();
+            var actorDescriptor = CreateDescriptor();
+            actorDescriptor.Issuer = invalidActor ? "untrusted-actor" : "actor-issuer";
+            if (encryptedActor)
+                actorDescriptor.EncryptingCredentials = Default.SymmetricEncryptingCredentials;
+
+            var outerDescriptor = CreateDescriptor();
+            outerDescriptor.Claims = new Dictionary<string, object> { [JwtRegisteredClaimNames.Actort] = handler.CreateToken(actorDescriptor) };
+            var parameters = CreateParameters();
+            parameters.ValidateActor = true;
+            parameters.ActorValidationParameters = CreateParameters();
+            parameters.ActorValidationParameters.ValidIssuer = "actor-issuer";
+            if (encryptedActor)
+            {
+                parameters.ActorValidationParameters.TokenDecryptionKey = actorDescriptor.EncryptingCredentials.Key;
+                parameters.ActorValidationParameters.ValidAlgorithms = new[] { SecurityAlgorithms.HmacSha256, actorDescriptor.EncryptingCredentials.Enc };
+            }
+
+            var validator = new JsonWebTokenValidator(parameters);
+            parameters.ActorValidationParameters.ValidIssuer = "changed-after-construction";
+            string token = handler.CreateToken(outerDescriptor);
+
+            // Act
+            TokenValidationResult result = validator.ValidateToken(token.AsSpan());
+
+            // Assert
+            Assert.Equal(!invalidActor, result.IsValid);
+            if (invalidActor)
+                Assert.IsType<SecurityTokenInvalidIssuerException>(result.Exception);
+        }
+
+        [Fact]
+        public void Constructor_RejectsCyclicActorSettings()
+        {
+            // Arrange
+            var parameters = CreateParameters();
+            parameters.ActorValidationParameters = parameters;
+
+            // Act / Assert
+            Assert.Throws<ArgumentException>(() => new JsonWebTokenValidator(parameters));
+        }
+
+        [Fact]
+        public void ValidateToken_KeyRolloverRequiresExplicitReplacementWithoutRefreshing()
+        {
+            // Arrange
+            var handler = new JsonWebTokenHandler();
+            var parameters = CreateParameters();
+            var previousValidator = new JsonWebTokenValidator(parameters);
+            var replacementKey = Default.SymmetricEncryptionKey256_2;
+            var descriptor = CreateDescriptor();
+            descriptor.SigningCredentials = new SigningCredentials(replacementKey, SecurityAlgorithms.HmacSha256);
+            string token = handler.CreateToken(descriptor);
+            var manager = new TrackingConfigurationManager();
+            parameters.ConfigurationManager = manager;
+
+            // Act
+            TokenValidationResult previousResult = previousValidator.ValidateToken(token.AsSpan());
+            parameters.ConfigurationManager = null;
+            parameters.IssuerSigningKey = replacementKey;
+            var replacementValidator = new JsonWebTokenValidator(parameters);
+            TokenValidationResult replacementResult = replacementValidator.ValidateToken(token.AsSpan());
+
+            // Assert
+            Assert.False(previousResult.IsValid);
+            Assert.True(replacementResult.IsValid, replacementResult.Exception?.ToString());
+            Assert.Equal(0, manager.Calls);
+        }
+
+        [Fact]
+        public void ValidateToken_RejectsOversizedInputBeforeParsing()
+        {
+            // Arrange
+            var validator = new JsonWebTokenValidator(CreateParameters(), maximumTokenSizeInBytes: 10);
+
+            // Act
+            TokenValidationResult result = validator.ValidateToken("not-even-a-jwt".AsSpan());
+
+            // Assert
+            Assert.False(result.IsValid);
+            Assert.IsType<ArgumentException>(result.Exception);
+            Assert.Contains("IDX10209", result.Exception.Message);
+        }
+
+        [Fact]
+        public async Task ValidateToken_AllowsConcurrentCalls()
+        {
+            // Arrange
+            var validator = new JsonWebTokenValidator(CreateParameters());
+            string token = new JsonWebTokenHandler().CreateToken(CreateDescriptor());
+
+            // Act
+            TokenValidationResult[] results = await Task.WhenAll(Enumerable.Range(0, 16).Select(_ => Task.Run(() => validator.ValidateToken(token.AsSpan()))));
+
+            // Assert
+            Assert.All(results, result => Assert.True(result.IsValid, result.Exception?.ToString()));
+            Assert.NotSame(results[0].SecurityToken, results[1].SecurityToken);
+        }
+
+        private static TokenValidationParameters CreateParameters() => new TokenValidationParameters
+        {
+            ValidIssuer = "issuer",
+            ValidAudience = "audience",
+            ValidAlgorithms = new[] { SecurityAlgorithms.HmacSha256 },
+            ValidTypes = new[] { "at+jwt" },
+            IssuerSigningKey = Default.SymmetricSigningKey,
+            ClockSkew = TimeSpan.Zero
+        };
+
+        private static SecurityTokenDescriptor CreateDescriptor() => new SecurityTokenDescriptor
+        {
+            Issuer = "issuer",
+            Audience = "audience",
+            TokenType = "at+jwt",
+            NotBefore = DateTime.UtcNow.AddMinutes(-1),
+            Expires = DateTime.UtcNow.AddMinutes(10),
+            SigningCredentials = new SigningCredentials(Default.SymmetricSigningKey, SecurityAlgorithms.HmacSha256)
+        };
+
+        private sealed class TrackingConfigurationManager : BaseConfigurationManager
+        {
+            internal int Calls { get; private set; }
+
+            public override Task<BaseConfiguration> GetBaseConfigurationAsync(CancellationToken cancel)
+            {
+                Calls++;
+                throw new InvalidOperationException("Metadata retrieval must not execute.");
+            }
+
+            public override void RequestRefresh()
+            {
+                Calls++;
+                throw new InvalidOperationException("Metadata refresh must not execute.");
+            }
+        }
+    }
+}

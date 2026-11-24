@@ -1,4 +1,7 @@
 const Microsoft.IdentityModel.JsonWebTokens.JwtRegisteredClaimNames.Act = "act" -> string
+Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenValidator
+Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenValidator.JsonWebTokenValidator(Microsoft.IdentityModel.Tokens.TokenValidationParameters validationParameters, int maximumTokenSizeInBytes = 256000) -> void
+Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenValidator.ValidateToken(System.ReadOnlySpan<char> token) -> Microsoft.IdentityModel.Tokens.TokenValidationResult
 Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenHandler.DecryptTokenWithConfigurationAsync(Microsoft.IdentityModel.JsonWebTokens.JsonWebToken jwtToken, Microsoft.IdentityModel.Tokens.TokenValidationParameters validationParameters, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<string>
 static Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenHandler.MaxActorChainLength.get -> int
 static Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenHandler.MaxActorChainLength.set -> void

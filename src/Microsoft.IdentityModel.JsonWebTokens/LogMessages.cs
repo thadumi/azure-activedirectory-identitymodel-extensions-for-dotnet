@@ -55,5 +55,8 @@ namespace Microsoft.IdentityModel.JsonWebTokens
         internal const string IDX14313 = "IDX14313: Unable to deserialize the 'act' claim. Exception faced while using the custom delegate to deserialize the 'act' claim. Nested exception is: {0}";
         internal const string IDX14314 = "IDX14314: The 'act' claim must be a JSON object.";
         internal const string IDX14317 = "IDX14317: JsonWebTokenHandler.MaxActorChainLength must be greater than or equal to 1. Value provided was: '{0}'.";
+        internal const string IDX14319 = "IDX14319: JsonWebTokenValidator does not support '{0}'. Supply local validation data, or use JsonWebTokenHandler for orchestration and custom callbacks.";
+        internal const string IDX14320 = "IDX14320: Actor token validation exceeds the maximum nesting depth of 32.";
+        internal const string IDX14321 = "IDX14321: Actor validation parameters must be acyclic and contain at most 32 nested parameter sets.";
     }
 }

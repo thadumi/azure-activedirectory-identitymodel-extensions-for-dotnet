@@ -308,6 +308,9 @@ namespace Microsoft.IdentityModel.Tokens
         /// <remarks>An EXACT match is required.</remarks>
         internal static string ValidateIssuer(string issuer, SecurityToken securityToken, TokenValidationParameters validationParameters, BaseConfiguration configuration)
         {
+            if (validationParameters?.IssuerValidatorAsync == null)
+                return ValidateIssuerWithConfiguration(issuer, securityToken, validationParameters, configuration);
+
             ValueTask<string> vt = ValidateIssuerAsync(issuer, securityToken, validationParameters, configuration);
             return vt.IsCompletedSuccessfully ?
                 vt.Result :
@@ -339,6 +342,18 @@ namespace Microsoft.IdentityModel.Tokens
 
             if (validationParameters.IssuerValidatorAsync != null)
                 return await validationParameters.IssuerValidatorAsync(issuer, securityToken, validationParameters).ConfigureAwait(false);
+
+            return ValidateIssuerWithConfiguration(issuer, securityToken, validationParameters, configuration);
+        }
+
+        internal static string ValidateIssuerWithConfiguration(
+            string issuer,
+            SecurityToken securityToken,
+            TokenValidationParameters validationParameters,
+            BaseConfiguration configuration)
+        {
+            if (validationParameters == null)
+                throw LogHelper.LogArgumentNullException(nameof(validationParameters));
 
             if (validationParameters.IssuerValidatorUsingConfiguration != null)
                 return validationParameters.IssuerValidatorUsingConfiguration(issuer, securityToken, validationParameters, configuration);

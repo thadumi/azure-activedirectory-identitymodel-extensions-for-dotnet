@@ -58,15 +58,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                 if (!tokenValidationResult.IsValid)
                     return tokenValidationResult;
 
-                jwtToken.InnerToken = tokenValidationResult.SecurityToken as JsonWebToken;
-                jwtToken.Payload = (tokenValidationResult.SecurityToken as JsonWebToken).Payload;
-                return new TokenValidationResult
-                {
-                    SecurityToken = jwtToken,
-                    ClaimsIdentityNoLocking = tokenValidationResult.ClaimsIdentityNoLocking,
-                    IsValid = true,
-                    TokenType = tokenValidationResult.TokenType
-                };
+                return CreateEncryptedTokenValidationResult(jwtToken, tokenValidationResult);
             }
 #pragma warning disable CA1031 // Do not catch general exception types
             catch (Exception ex)
@@ -722,11 +714,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
             BaseConfiguration configuration,
             CancellationToken cancellationToken)
         {
-            var expires = jsonWebToken.HasPayloadClaim(JwtRegisteredClaimNames.Exp) ? (DateTime?)jsonWebToken.ValidTo : null;
-            var notBefore = jsonWebToken.HasPayloadClaim(JwtRegisteredClaimNames.Nbf) ? (DateTime?)jsonWebToken.ValidFrom : null;
-
-            Validators.ValidateLifetime(notBefore, expires, jsonWebToken, validationParameters);
-            Validators.ValidateAudience(jsonWebToken.Audiences, jsonWebToken, validationParameters);
+            DateTime? expires = ValidateTokenLifetimeAndAudience(jsonWebToken, validationParameters);
             string issuer = await Validators.ValidateIssuerAsync(jsonWebToken.Issuer, jsonWebToken, validationParameters, configuration).ConfigureAwait(false);
 
             Validators.ValidateTokenReplay(expires, jsonWebToken.EncodedToken, validationParameters);
@@ -745,11 +733,39 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                     return tokenValidationResult;
             }
 
+            return CreateTokenValidationResult(jsonWebToken, validationParameters, issuer);
+        }
+
+        private static DateTime? ValidateTokenLifetimeAndAudience(JsonWebToken jsonWebToken, TokenValidationParameters validationParameters)
+        {
+            var expires = jsonWebToken.HasPayloadClaim(JwtRegisteredClaimNames.Exp) ? (DateTime?)jsonWebToken.ValidTo : null;
+            var notBefore = jsonWebToken.HasPayloadClaim(JwtRegisteredClaimNames.Nbf) ? (DateTime?)jsonWebToken.ValidFrom : null;
+
+            Validators.ValidateLifetime(notBefore, expires, jsonWebToken, validationParameters);
+            Validators.ValidateAudience(jsonWebToken.Audiences, jsonWebToken, validationParameters);
+            return expires;
+        }
+
+        private TokenValidationResult CreateTokenValidationResult(JsonWebToken jsonWebToken, TokenValidationParameters validationParameters, string issuer)
+        {
             string tokenType = Validators.ValidateTokenType(jsonWebToken.Typ, jsonWebToken, validationParameters);
             return new TokenValidationResult(jsonWebToken, this, validationParameters.Clone(), issuer)
             {
                 IsValid = true,
                 TokenType = tokenType
+            };
+        }
+
+        private static TokenValidationResult CreateEncryptedTokenValidationResult(JsonWebToken jwtToken, TokenValidationResult innerResult)
+        {
+            jwtToken.InnerToken = innerResult.SecurityToken as JsonWebToken;
+            jwtToken.Payload = jwtToken.InnerToken.Payload;
+            return new TokenValidationResult
+            {
+                SecurityToken = jwtToken,
+                ClaimsIdentityNoLocking = innerResult.ClaimsIdentityNoLocking,
+                IsValid = true,
+                TokenType = innerResult.TokenType
             };
         }
     }
