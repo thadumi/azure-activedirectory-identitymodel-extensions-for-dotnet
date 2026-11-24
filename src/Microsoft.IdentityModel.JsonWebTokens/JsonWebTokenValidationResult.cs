@@ -1,6 +1,7 @@
 // Copyright (c) Microsoft Corporation. All rights reserved.
 // Licensed under the MIT License.
 
+using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Claims;
@@ -9,35 +10,34 @@ using Microsoft.IdentityModel.Tokens;
 namespace Microsoft.IdentityModel.JsonWebTokens
 {
     /// <summary>A status-based validation result that does not retain exceptions.</summary>
-    /// <remarks>A default value is not validated. Failure-path token data is always untrusted.</remarks>
-    [SuppressMessage("Performance", "CA1815:Override equals and operator equals on value types", Justification = "Validation outcomes contain token references and do not define value equality. Compare Status explicitly.")]
+    /// <remarks>A default value has no recorded failures but is not valid. Always check IsValid before using token data. Failure-path token data is always untrusted.</remarks>
+    [SuppressMessage("Performance", "CA1815:Override equals and operator equals on value types", Justification = "Validation outcomes contain token references and do not define value equality. Inspect IsValid and StatusFlags explicitly.")]
     public readonly struct JsonWebTokenValidationResult
     {
-        private readonly bool _completed;
-        private readonly TokenValidationStatusFlags _status;
         private readonly TokenValidationResult _validatedResult;
 
-        internal JsonWebTokenValidationResult(TokenValidationStatusFlags status, JsonWebToken failedToken = null)
+        internal JsonWebTokenValidationResult(TokenValidationStatusFlags statusFlags, JsonWebToken failedToken = null)
         {
-            _completed = true;
-            _status = status;
+            IsValid = statusFlags == TokenValidationStatusFlags.NoError;
+            StatusFlags = statusFlags;
             _validatedResult = null;
             TokenOnFailedValidation = failedToken;
         }
 
         internal JsonWebTokenValidationResult(TokenValidationResult validatedResult)
         {
-            _completed = validatedResult.IsValid;
-            _status = TokenValidationStatusFlags.NoError;
+            IsValid = validatedResult.IsValid;
+            StatusFlags = TokenValidationStatusFlags.NoError;
             _validatedResult = validatedResult;
             TokenOnFailedValidation = null;
         }
 
-        /// <summary>Gets the rejection facts, or <see cref="TokenValidationStatusFlags.NoError"/> after successful validation.</summary>
-        public TokenValidationStatusFlags Status => _completed ? _status : TokenValidationStatusFlags.NotValidated;
+        /// <summary>Gets the recorded failures. NoError alone does not establish validity; check IsValid.</summary>
+        [CLSCompliant(false)]
+        public TokenValidationStatusFlags StatusFlags { get; }
 
-        /// <summary>Gets whether every required validation check succeeded.</summary>
-        public bool IsValid => Status == TokenValidationStatusFlags.NoError;
+        /// <summary>Gets whether validation succeeded. A default result is not valid, even though its StatusFlags are NoError.</summary>
+        public bool IsValid { get; }
 
         /// <summary>Gets the validated token, or null on rejection.</summary>
         public JsonWebToken SecurityToken => _validatedResult?.SecurityToken as JsonWebToken;

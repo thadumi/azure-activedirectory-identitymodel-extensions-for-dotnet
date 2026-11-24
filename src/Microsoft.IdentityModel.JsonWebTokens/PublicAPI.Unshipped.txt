@@ -8,7 +8,7 @@ Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenValidationResult.ClaimsIdentit
 Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenValidationResult.IsValid.get -> bool
 Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenValidationResult.JsonWebTokenValidationResult() -> void
 Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenValidationResult.SecurityToken.get -> Microsoft.IdentityModel.JsonWebTokens.JsonWebToken
-Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenValidationResult.Status.get -> Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags
+Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenValidationResult.StatusFlags.get -> Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags
 Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenValidationResult.TokenOnFailedValidation.get -> Microsoft.IdentityModel.JsonWebTokens.JsonWebToken
 Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenValidationResult.TokenType.get -> string
 Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenHandler.DecryptTokenWithConfigurationAsync(Microsoft.IdentityModel.JsonWebTokens.JsonWebToken jwtToken, Microsoft.IdentityModel.Tokens.TokenValidationParameters validationParameters, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<string>

@@ -2,117 +2,158 @@
 // Licensed under the MIT License.
 
 using System;
+using System.Diagnostics.CodeAnalysis;
 
 namespace Microsoft.IdentityModel.Tokens
 {
-    /// <summary>Machine-readable facts describing a token validation outcome.</summary>
-    /// <remarks>Validation stops at the first rejection. Flags do not imply that every check ran.</remarks>
+    /// <summary>
+    /// Machine-readable failure reasons from token validation.
+    /// </summary>
+    /// <remarks>
+    /// Names use Missing* or *NotFound when an expected artifact is absent, and Invalid* when a
+    /// present artifact is rejected. MalformedToken describes input that cannot be parsed for validation.
+    /// Validation stops at the first rejection; flags do not imply that every check ran.
+    /// InvalidActor adds context to the underlying rejection, for example InvalidActor | Expired.
+    /// Category masks classify failures; they do not prescribe retries, token refresh, or key acquisition.
+    /// Always check the result's IsValid property: NoError alone does not establish that validation ran.
+    /// </remarks>
+    [CLSCompliant(false)]
     [Flags]
-    public enum TokenValidationStatusFlags
+    [SuppressMessage("Design", "CA1028:Enum Storage should be Int32", Justification = "The failure bitmask intentionally reserves 64 unsigned bits for validation flags.")]
+    public enum TokenValidationStatusFlags : ulong
     {
         /// <summary>
-        /// All required checks succeeded.
+        /// No validation failures have been recorded. This does not indicate whether validation has run.
         /// </summary>
         NoError = 0,
 
         /// <summary>
-        /// Validation has not completed.
-        /// </summary>
-        NotValidated = 1,
-
-        /// <summary>
         /// The token is empty or malformed.
         /// </summary>
-        MalformedToken = 2,
+        MalformedToken = 1UL << 1,
 
         /// <summary>
         /// The token exceeds the configured size limit.
         /// </summary>
-        TokenTooLarge = 4,
+        TokenTooLarge = 1UL << 2,
 
         /// <summary>
         /// A required signature is absent.
         /// </summary>
-        UnsignedToken = 8,
+        UnsignedToken = 1UL << 3,
 
         /// <summary>
         /// An algorithm is not allowed by policy.
         /// </summary>
-        AlgorithmNotAllowed = 16,
+        AlgorithmNotAllowed = 1UL << 4,
 
         /// <summary>
         /// No eligible signing key was available.
         /// </summary>
-        SigningKeyNotFound = 32,
+        SigningKeyNotFound = 1UL << 5,
 
         /// <summary>
-        /// Signature verification failed.
+        /// Signature verification completed and reported a mismatch, rather than a provider failure.
         /// </summary>
-        InvalidSignature = 64,
+        InvalidSignature = 1UL << 6,
 
         /// <summary>
         /// The signing key does not meet its validation requirements.
         /// </summary>
-        InvalidSigningKey = 128,
+        InvalidSigningKey = 1UL << 7,
 
         /// <summary>
-        /// The issuer is not accepted.
+        /// An issuer claim is present but is not accepted.
         /// </summary>
-        InvalidIssuer = 256,
+        InvalidIssuer = 1UL << 8,
 
         /// <summary>
-        /// No accepted audience matched.
+        /// An audience claim is present but contains no accepted audience.
         /// </summary>
-        InvalidAudience = 512,
+        InvalidAudience = 1UL << 9,
 
         /// <summary>
         /// A required expiration time is missing.
         /// </summary>
-        MissingExpiration = 1024,
+        MissingExpiration = 1UL << 10,
 
         /// <summary>
         /// The token is expired.
         /// </summary>
-        Expired = 2048,
+        Expired = 1UL << 11,
 
         /// <summary>
         /// The token is not yet valid.
         /// </summary>
-        NotYetValid = 4096,
+        NotYetValid = 1UL << 12,
 
         /// <summary>
-        /// The validity interval is inconsistent.
+        /// The validity interval is inconsistent: nbf is later than exp. This does not validate iat.
         /// </summary>
-        InvalidLifetime = 8192,
+        InvalidLifetime = 1UL << 13,
 
         /// <summary>
-        /// The token type is not accepted.
+        /// The typ header is present but does not match an allowed token type, such as at+jwt.
         /// </summary>
-        InvalidTokenType = 16384,
+        InvalidTokenType = 1UL << 14,
 
         /// <summary>
-        /// Decryption or authentication of an encrypted token failed.
+        /// Available keys could not decrypt or authenticate the JWE, including an authentication-tag mismatch.
+        /// Existing JWE backends may also mask key-unwrapping or provider failures behind this status.
         /// </summary>
-        DecryptionFailed = 32768,
+        DecryptionFailed = 1UL << 15,
 
         /// <summary>
         /// Decompression of an authenticated token failed.
         /// </summary>
-        DecompressionFailed = 65536,
+        DecompressionFailed = 1UL << 16,
 
         /// <summary>
-        /// An actor token failed validation; other flags describe the rejection.
+        /// An actor token failed validation. Combined with its underlying rejection flags, for example InvalidActor | Expired.
         /// </summary>
-        InvalidActor = 131072,
+        InvalidActor = 1UL << 17,
 
         /// <summary>
         /// The actor token nesting limit was exceeded.
         /// </summary>
-        ActorNestingTooDeep = 262144,
+        ActorNestingTooDeep = 1UL << 18,
 
         /// <summary>
-        /// The cryptographic provider could not perform the requested operation.
+        /// The algorithm/key combination is unsupported, or a cryptographic provider failed without a definitive signature verdict.
+        /// This is distinct from policy rejection (AlgorithmNotAllowed) and a verified mismatch (InvalidSignature).
         /// </summary>
-        CryptographicFailure = 524288
+        CryptographicFailure = 1UL << 19,
+
+        /// <summary>
+        /// No host-supplied decryption key was selected under the key-identifier and TryAllDecryptionKeys rules.
+        /// This is not an authentication-tag mismatch.
+        /// </summary>
+        DecryptionKeyNotFound = 1UL << 20,
+
+        /// <summary>
+        /// A claim required by an enabled check is absent. The local core reports this for iss or aud;
+        /// a missing required exp is reported as MissingExpiration. This does not require sub, jti, or custom claims.
+        /// </summary>
+        MissingRequiredClaim = 1UL << 21,
+
+        /// <summary>
+        /// The typ header is absent when allowed token types are configured.
+        /// </summary>
+        MissingTokenType = 1UL << 22,
+
+        /// <summary>
+        /// Any time-based validity failure. Does not include an iat check.
+        /// </summary>
+        LifetimeErrors = MissingExpiration | Expired | NotYetValid | InvalidLifetime,
+
+        /// <summary>
+        /// Any supported key lookup or key validation failure.
+        /// </summary>
+        KeyErrors = SigningKeyNotFound | InvalidSigningKey | DecryptionKeyNotFound,
+
+        /// <summary>
+        /// Any signature, decryption, or cryptographic provider failure. Algorithm policy and decompression failures are separate.
+        /// </summary>
+        CryptographicErrors = UnsignedToken | InvalidSignature | DecryptionFailed | CryptographicFailure
     }
 }

@@ -1477,6 +1477,11 @@ namespace Microsoft.IdentityModel.JsonWebTokens
 
         internal IEnumerable<SecurityKey> GetContentEncryptionKeys(JsonWebToken jwtToken, TokenValidationParameters validationParameters, BaseConfiguration configuration)
         {
+            return UnwrapContentEncryptionKeys(jwtToken, validationParameters, ResolveContentEncryptionKeys(jwtToken, validationParameters, configuration));
+        }
+
+        private IEnumerable<SecurityKey> ResolveContentEncryptionKeys(JsonWebToken jwtToken, TokenValidationParameters validationParameters, BaseConfiguration configuration)
+        {
             IEnumerable<SecurityKey> keys = null;
 
             // First we check to see if the caller has set a custom decryption resolver on TVP for the call, if so any keys set on TVP and keys in Configuration are ignored.
@@ -1520,6 +1525,11 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                     keys = keys == null ? configuration.TokenDecryptionKeys : keys.Concat(configuration.TokenDecryptionKeys);
             }
 
+            return keys;
+        }
+
+        private static IEnumerable<SecurityKey> UnwrapContentEncryptionKeys(JsonWebToken jwtToken, TokenValidationParameters validationParameters, IEnumerable<SecurityKey> keys)
+        {
             if (jwtToken.Alg.Equals(JwtConstants.DirectKeyUseAlg, StringComparison.Ordinal)
                 || jwtToken.Alg.Equals(SecurityAlgorithms.EcdhEs, StringComparison.Ordinal))
                 return keys;

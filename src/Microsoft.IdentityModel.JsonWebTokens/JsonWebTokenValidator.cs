@@ -67,6 +67,10 @@ namespace Microsoft.IdentityModel.JsonWebTokens
         /// No asynchronous validation or configuration acquisition is invoked, including for actor tokens.
         /// Actor validation is limited to 32 nested tokens. This initial implementation reuses the existing
         /// string-based parser and result types; it does not promise allocation-free validation.
+        /// Claim requirements remain those of the enabled built-in checks; sub, jti, and future iat values are not validated.
+        /// Critical-header extensions, replay/revocation checks, and custom validation callbacks are not evaluated by this core.
+        /// Existing JWE backends may conceal provider or key-unwrapping failures behind DecryptionFailed;
+        /// the validator does not infer a more specific cause from exception messages.
         /// </remarks>
         public JsonWebTokenValidationResult ValidateToken(ReadOnlySpan<char> token)
         {
