@@ -1,7 +1,16 @@
 const Microsoft.IdentityModel.JsonWebTokens.JwtRegisteredClaimNames.Act = "act" -> string
 Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenValidator
 Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenValidator.JsonWebTokenValidator(Microsoft.IdentityModel.Tokens.TokenValidationParameters validationParameters, int maximumTokenSizeInBytes = 256000) -> void
-Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenValidator.ValidateToken(System.ReadOnlySpan<char> token) -> Microsoft.IdentityModel.Tokens.TokenValidationResult
+Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenValidator.ValidateToken(System.ReadOnlySpan<char> token) -> Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenValidationResult
+Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenValidationResult
+Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenValidationResult.Claims.get -> System.Collections.Generic.IDictionary<string, object>
+Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenValidationResult.ClaimsIdentity.get -> System.Security.Claims.ClaimsIdentity
+Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenValidationResult.IsValid.get -> bool
+Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenValidationResult.JsonWebTokenValidationResult() -> void
+Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenValidationResult.SecurityToken.get -> Microsoft.IdentityModel.JsonWebTokens.JsonWebToken
+Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenValidationResult.Status.get -> Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags
+Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenValidationResult.TokenOnFailedValidation.get -> Microsoft.IdentityModel.JsonWebTokens.JsonWebToken
+Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenValidationResult.TokenType.get -> string
 Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenHandler.DecryptTokenWithConfigurationAsync(Microsoft.IdentityModel.JsonWebTokens.JsonWebToken jwtToken, Microsoft.IdentityModel.Tokens.TokenValidationParameters validationParameters, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<string>
 static Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenHandler.MaxActorChainLength.get -> int
 static Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenHandler.MaxActorChainLength.set -> void

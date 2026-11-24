@@ -4,6 +4,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.ExceptionServices;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.IdentityModel.TestUtils;
@@ -61,13 +63,13 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
             var validator = new JsonWebTokenValidator(parameters);
 
             // Act
-            TokenValidationResult actual = validator.ValidateToken(token.AsSpan());
+            JsonWebTokenValidationResult actual = validator.ValidateToken(token.AsSpan());
             TokenValidationResult expected = await handler.ValidateTokenAsync(token, parameters);
 
             // Assert
-            Assert.True(actual.IsValid == (scenario == "valid"), actual.Exception?.ToString());
+            Assert.True(actual.IsValid == (scenario == "valid"), actual.Status.ToString());
             Assert.Equal(expected.IsValid, actual.IsValid);
-            Assert.Equal(expected.Exception?.GetType(), actual.Exception?.GetType());
+            Assert.Equal(ExpectedStatus(scenario), actual.Status);
             if (actual.IsValid)
             {
                 Assert.Equal(expected.TokenType, actual.TokenType);
@@ -100,10 +102,10 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
             keys.Clear();
             parameters.ValidTypes = new[] { "other-type" };
             parameters.IssuerValidator = (_, _, _) => throw new InvalidOperationException("Must not execute.");
-            TokenValidationResult result = validator.ValidateToken(token.AsSpan());
+            JsonWebTokenValidationResult result = validator.ValidateToken(token.AsSpan());
 
             // Assert
-            Assert.True(result.IsValid, result.Exception?.ToString());
+            Assert.True(result.IsValid, result.Status.ToString());
         }
 
         [Theory]
@@ -195,12 +197,12 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
             string token = handler.CreateToken(outerDescriptor);
 
             // Act
-            TokenValidationResult result = validator.ValidateToken(token.AsSpan());
+            JsonWebTokenValidationResult result = validator.ValidateToken(token.AsSpan());
 
             // Assert
             Assert.Equal(!invalidActor, result.IsValid);
             if (invalidActor)
-                Assert.IsType<SecurityTokenInvalidIssuerException>(result.Exception);
+                Assert.Equal(TokenValidationStatusFlags.InvalidActor | TokenValidationStatusFlags.InvalidIssuer, result.Status);
         }
 
         [Fact]
@@ -229,15 +231,15 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
             parameters.ConfigurationManager = manager;
 
             // Act
-            TokenValidationResult previousResult = previousValidator.ValidateToken(token.AsSpan());
+            JsonWebTokenValidationResult previousResult = previousValidator.ValidateToken(token.AsSpan());
             parameters.ConfigurationManager = null;
             parameters.IssuerSigningKey = replacementKey;
             var replacementValidator = new JsonWebTokenValidator(parameters);
-            TokenValidationResult replacementResult = replacementValidator.ValidateToken(token.AsSpan());
+            JsonWebTokenValidationResult replacementResult = replacementValidator.ValidateToken(token.AsSpan());
 
             // Assert
             Assert.False(previousResult.IsValid);
-            Assert.True(replacementResult.IsValid, replacementResult.Exception?.ToString());
+            Assert.True(replacementResult.IsValid, replacementResult.Status.ToString());
             Assert.Equal(0, manager.Calls);
         }
 
@@ -248,12 +250,11 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
             var validator = new JsonWebTokenValidator(CreateParameters(), maximumTokenSizeInBytes: 10);
 
             // Act
-            TokenValidationResult result = validator.ValidateToken("not-even-a-jwt".AsSpan());
+            JsonWebTokenValidationResult result = validator.ValidateToken("not-even-a-jwt".AsSpan());
 
             // Assert
             Assert.False(result.IsValid);
-            Assert.IsType<ArgumentException>(result.Exception);
-            Assert.Contains("IDX10209", result.Exception.Message);
+            Assert.Equal(TokenValidationStatusFlags.TokenTooLarge, result.Status);
         }
 
         [Fact]
@@ -264,10 +265,10 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
             string token = new JsonWebTokenHandler().CreateToken(CreateDescriptor());
 
             // Act
-            TokenValidationResult[] results = await Task.WhenAll(Enumerable.Range(0, 16).Select(_ => Task.Run(() => validator.ValidateToken(token.AsSpan()))));
+            JsonWebTokenValidationResult[] results = await Task.WhenAll(Enumerable.Range(0, 16).Select(_ => Task.Run(() => validator.ValidateToken(token.AsSpan()))));
 
             // Assert
-            Assert.All(results, result => Assert.True(result.IsValid, result.Exception?.ToString()));
+            Assert.All(results, result => Assert.True(result.IsValid, result.Status.ToString()));
             Assert.NotSame(results[0].SecurityToken, results[1].SecurityToken);
         }
 
@@ -280,6 +281,260 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
             IssuerSigningKey = Default.SymmetricSigningKey,
             ClockSkew = TimeSpan.Zero
         };
+
+        private static TokenValidationStatusFlags ExpectedStatus(string scenario) => scenario switch
+        {
+            "valid" => TokenValidationStatusFlags.NoError,
+            "issuer" => TokenValidationStatusFlags.InvalidIssuer,
+            "audience" => TokenValidationStatusFlags.InvalidAudience,
+            "expired" => TokenValidationStatusFlags.Expired,
+            "not-yet-valid" => TokenValidationStatusFlags.NotYetValid,
+            "algorithm" => TokenValidationStatusFlags.AlgorithmNotAllowed,
+            "signature" => TokenValidationStatusFlags.InvalidSignature,
+            "key" => TokenValidationStatusFlags.SigningKeyNotFound,
+            "type" => TokenValidationStatusFlags.InvalidTokenType,
+            "unsigned" => TokenValidationStatusFlags.UnsignedToken,
+            "missing-expiration" => TokenValidationStatusFlags.MissingExpiration,
+            _ => TokenValidationStatusFlags.MalformedToken
+        };
+
+        [Fact]
+        public void ValidateToken_RuleRejectionsDoNotThrowInternally()
+        {
+            // Arrange
+            var handler = new JsonWebTokenHandler();
+            string token = handler.CreateToken(CreateDescriptor());
+            var validators = new List<JsonWebTokenValidator>();
+            foreach (string scenario in new[] { "issuer", "audience", "expired", "algorithm", "signature", "key", "type" })
+            {
+                var parameters = CreateParameters();
+                switch (scenario)
+                {
+                    case "issuer": parameters.ValidIssuer = "other"; break;
+                    case "audience": parameters.ValidAudience = "other"; break;
+                    case "expired": parameters.TimeProvider = new FutureTimeProvider(); break;
+                    case "algorithm": parameters.ValidAlgorithms = new[] { SecurityAlgorithms.HmacSha512 }; break;
+                    case "signature": parameters.IssuerSigningKey = Default.SymmetricEncryptionKey256_2; break;
+                    case "key": parameters.IssuerSigningKey = null; break;
+                    case "type": parameters.ValidTypes = new[] { "other" }; break;
+                }
+
+                validators.Add(new JsonWebTokenValidator(parameters));
+            }
+
+            new JsonWebTokenValidator(CreateParameters()).ValidateToken(token.AsSpan());
+            var exceptions = new List<Exception>();
+            var results = new List<JsonWebTokenValidationResult>();
+            int thread = Thread.CurrentThread.ManagedThreadId;
+            void OnException(object sender, FirstChanceExceptionEventArgs args)
+            {
+                if (Thread.CurrentThread.ManagedThreadId == thread)
+                    exceptions.Add(args.Exception);
+            }
+
+            // Act
+            AppDomain.CurrentDomain.FirstChanceException += OnException;
+            try
+            {
+                foreach (JsonWebTokenValidator validator in validators)
+                    results.Add(validator.ValidateToken(token.AsSpan()));
+            }
+            finally
+            {
+                AppDomain.CurrentDomain.FirstChanceException -= OnException;
+            }
+
+            // Assert
+            Assert.All(results, result => Assert.False(result.IsValid));
+            Assert.Empty(exceptions);
+        }
+
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(true, false)]
+        [InlineData(false, true)]
+        [InlineData(true, true)]
+        public void ValidateToken_FailureDataRemainsSeparateFromIdentity(bool includeToken, bool encrypted)
+        {
+            // Arrange
+            var parameters = CreateParameters();
+            parameters.ValidAudience = "other";
+            parameters.IncludeTokenOnFailedValidation = includeToken;
+            var descriptor = CreateDescriptor();
+            if (encrypted)
+            {
+                descriptor.EncryptingCredentials = Default.SymmetricEncryptingCredentials;
+                parameters.TokenDecryptionKey = descriptor.EncryptingCredentials.Key;
+                parameters.ValidAlgorithms = new[] { SecurityAlgorithms.HmacSha256, descriptor.EncryptingCredentials.Enc };
+            }
+
+            string token = new JsonWebTokenHandler().CreateToken(descriptor);
+            var validator = new JsonWebTokenValidator(parameters);
+
+            // Act
+            JsonWebTokenValidationResult result = validator.ValidateToken(token.AsSpan());
+
+            // Assert
+            Assert.Equal(TokenValidationStatusFlags.InvalidAudience, result.Status);
+            Assert.False(result.IsValid);
+            Assert.Null(result.SecurityToken);
+            Assert.Null(result.ClaimsIdentity);
+            Assert.Null(result.Claims);
+            Assert.Equal(includeToken, result.TokenOnFailedValidation != null);
+            if (includeToken)
+            {
+                JsonWebToken parsed = encrypted ? result.TokenOnFailedValidation.InnerToken : result.TokenOnFailedValidation;
+                Assert.Equal("issuer", parsed.Issuer);
+                Assert.Equal(token, result.TokenOnFailedValidation.EncodedToken);
+            }
+        }
+
+        [Fact]
+        public void DefaultResult_IsNotValidated()
+        {
+            JsonWebTokenValidationResult result = default;
+            Assert.False(result.IsValid);
+            Assert.Equal(TokenValidationStatusFlags.NotValidated, result.Status);
+            Assert.Null(result.SecurityToken);
+        }
+
+        [Theory]
+        [InlineData("{", "{}", "AA")]
+        [InlineData("[]", "{}", "AA")]
+        [InlineData("{\"alg\":\"HS256\"}", "{\"exp\":\"invalid\"}", "AA")]
+        [InlineData("{\"alg\":\"HS256\"}", "{}", "?")]
+        public void ValidateToken_MalformedInputReturnsStatus(string header, string payload, string signature)
+        {
+            // Arrange
+            string token = Base64UrlEncoder.Encode(header) + "." + Base64UrlEncoder.Encode(payload) + "." + signature;
+            var validator = new JsonWebTokenValidator(CreateParameters());
+
+            // Act
+            JsonWebTokenValidationResult result = validator.ValidateToken(token.AsSpan());
+
+            // Assert
+            Assert.False(result.IsValid);
+            Assert.Equal(TokenValidationStatusFlags.MalformedToken, result.Status);
+            Assert.Null(result.SecurityToken);
+        }
+
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(false, true)]
+        [InlineData(true, false)]
+        [InlineData(true, true)]
+        public void ValidateToken_RejectsTamperedJweWithoutThrowing(bool compressed, bool alterCiphertext)
+        {
+            // Arrange
+            var descriptor = CreateDescriptor();
+            descriptor.EncryptingCredentials = Default.SymmetricEncryptingCredentials;
+            if (compressed)
+                descriptor.CompressionAlgorithm = CompressionAlgorithms.Deflate;
+
+            string[] parts = new JsonWebTokenHandler().CreateToken(descriptor).Split('.');
+            int index = alterCiphertext ? 3 : 4;
+            char[] altered = parts[index].ToCharArray();
+            altered[0] = altered[0] == 'A' ? 'B' : 'A';
+            parts[index] = new string(altered);
+            string token = string.Join(".", parts);
+            var parameters = CreateParameters();
+            parameters.TokenDecryptionKey = descriptor.EncryptingCredentials.Key;
+            parameters.ValidAlgorithms = new[] { SecurityAlgorithms.HmacSha256, descriptor.EncryptingCredentials.Enc };
+            var validator = new JsonWebTokenValidator(parameters);
+
+            // Act
+            JsonWebTokenValidationResult result = validator.ValidateToken(token.AsSpan());
+
+            // Assert
+            Assert.False(result.IsValid);
+            Assert.Equal(TokenValidationStatusFlags.DecryptionFailed, result.Status);
+            Assert.Null(result.ClaimsIdentity);
+        }
+
+        [Fact]
+        public void ValidateToken_ExpectedCryptographicFailureReturnsStatus()
+        {
+            // Arrange
+            var parameters = CreateParameters();
+            parameters.CryptoProviderFactory = new ThrowingCryptoProviderFactory(new CryptographicException("Provider could not verify."));
+            var validator = new JsonWebTokenValidator(parameters);
+            string token = new JsonWebTokenHandler().CreateToken(CreateDescriptor());
+
+            // Act
+            JsonWebTokenValidationResult result = validator.ValidateToken(token.AsSpan());
+
+            // Assert
+            Assert.False(result.IsValid);
+            Assert.Equal(TokenValidationStatusFlags.CryptographicFailure, result.Status);
+        }
+
+        [Fact]
+        public void ValidateToken_DoesNotHideUnexpectedProviderFaults()
+        {
+            // Arrange
+            var fault = new InvalidOperationException("Unexpected provider bug.");
+            var parameters = CreateParameters();
+            parameters.CryptoProviderFactory = new ThrowingCryptoProviderFactory(fault);
+            var validator = new JsonWebTokenValidator(parameters);
+            string token = new JsonWebTokenHandler().CreateToken(CreateDescriptor());
+
+            // Act / Assert
+            Assert.Same(fault, Assert.Throws<InvalidOperationException>(() => validator.ValidateToken(token.AsSpan())));
+        }
+
+        [Theory]
+        [InlineData(SecurityAlgorithms.RsaSha256, false)]
+        [InlineData(SecurityAlgorithms.RsaSha256, true)]
+        [InlineData(SecurityAlgorithms.RsaSsaPssSha256, false)]
+        [InlineData(SecurityAlgorithms.RsaSsaPssSha256, true)]
+        [InlineData(SecurityAlgorithms.EcdsaSha256, false)]
+        [InlineData(SecurityAlgorithms.EcdsaSha256, true)]
+        public void ValidateToken_AsymmetricSignaturesReturnStatus(string algorithm, bool tampered)
+        {
+            // Arrange
+            bool ecdsa = algorithm == SecurityAlgorithms.EcdsaSha256;
+            SecurityKey signingKey = ecdsa ? KeyingMaterial.Ecdsa256Key : KeyingMaterial.RsaSecurityKey_2048;
+            SecurityKey publicKey = ecdsa ? KeyingMaterial.Ecdsa256Key_Public : KeyingMaterial.RsaSecurityKey_2048_Public;
+            var descriptor = CreateDescriptor();
+            descriptor.SigningCredentials = new SigningCredentials(signingKey, algorithm);
+            string token = new JsonWebTokenHandler().CreateToken(descriptor);
+            if (tampered)
+            {
+                char[] altered = token.ToCharArray();
+                int start = token.LastIndexOf('.') + 1;
+                altered[start] = altered[start] == 'A' ? 'B' : 'A';
+                token = new string(altered);
+            }
+
+            var parameters = CreateParameters();
+            parameters.IssuerSigningKey = publicKey;
+            parameters.ValidAlgorithms = new[] { algorithm };
+            var validator = new JsonWebTokenValidator(parameters);
+
+            // Act
+            JsonWebTokenValidationResult result = validator.ValidateToken(token.AsSpan());
+
+            // Assert
+            Assert.Equal(!tampered, result.IsValid);
+            Assert.Equal(tampered ? TokenValidationStatusFlags.InvalidSignature : TokenValidationStatusFlags.NoError, result.Status);
+        }
+
+        private sealed class ThrowingCryptoProviderFactory : CryptoProviderFactory
+        {
+            private readonly Exception _fault;
+
+            public ThrowingCryptoProviderFactory(Exception fault)
+            {
+                _fault = fault;
+            }
+
+            public override SignatureProvider CreateForVerifying(SecurityKey key, string algorithm) => throw _fault;
+        }
+
+        private sealed class FutureTimeProvider : TimeProvider
+        {
+            public override DateTimeOffset GetUtcNow() => DateTimeOffset.UtcNow.AddDays(1);
+        }
 
         private static SecurityTokenDescriptor CreateDescriptor() => new SecurityTokenDescriptor
         {

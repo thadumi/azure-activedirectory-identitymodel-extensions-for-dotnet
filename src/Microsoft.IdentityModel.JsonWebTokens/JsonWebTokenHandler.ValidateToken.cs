@@ -749,6 +749,11 @@ namespace Microsoft.IdentityModel.JsonWebTokens
         private TokenValidationResult CreateTokenValidationResult(JsonWebToken jsonWebToken, TokenValidationParameters validationParameters, string issuer)
         {
             string tokenType = Validators.ValidateTokenType(jsonWebToken.Typ, jsonWebToken, validationParameters);
+            return CreateTokenValidationResult(jsonWebToken, validationParameters, issuer, tokenType);
+        }
+
+        private TokenValidationResult CreateTokenValidationResult(JsonWebToken jsonWebToken, TokenValidationParameters validationParameters, string issuer, string tokenType)
+        {
             return new TokenValidationResult(jsonWebToken, this, validationParameters.Clone(), issuer)
             {
                 IsValid = true,

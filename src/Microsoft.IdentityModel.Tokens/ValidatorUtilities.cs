@@ -26,7 +26,8 @@ namespace Microsoft.IdentityModel.Tokens
         /// <remarks>All time comparisons apply <see cref="TokenValidationParameters.ClockSkew"/>.</remarks>
         internal static void ValidateLifetime(DateTime? notBefore, DateTime? expires, SecurityToken securityToken, TokenValidationParameters validationParameters)
         {
-            if (!expires.HasValue && validationParameters.RequireExpirationTime)
+            TokenValidationStatusFlags status = Validators.GetLifetimeValidationStatus(notBefore, expires, validationParameters, out DateTime utcNow);
+            if (status == TokenValidationStatusFlags.MissingExpiration)
             {
                 SecurityTokenNoExpirationException ex = new SecurityTokenNoExpirationException(LogHelper.FormatInvariant(LogMessages.IDX10225, LogHelper.MarkAsNonPII(securityToken == null ? "null" : securityToken.GetType().ToString())));
 
@@ -36,7 +37,7 @@ namespace Microsoft.IdentityModel.Tokens
                 throw LogHelper.LogExceptionMessage(ex);
             }
 
-            if (notBefore.HasValue && expires.HasValue && (notBefore.Value > expires.Value))
+            if (status == TokenValidationStatusFlags.InvalidLifetime)
             {
                 SecurityTokenInvalidLifetimeException ex = new SecurityTokenInvalidLifetimeException(LogHelper.FormatInvariant(LogMessages.IDX10224, LogHelper.MarkAsNonPII(notBefore.Value), LogHelper.MarkAsNonPII(expires.Value)))
                 {
@@ -50,8 +51,7 @@ namespace Microsoft.IdentityModel.Tokens
                 throw LogHelper.LogExceptionMessage(ex);
             }
 
-            DateTime utcNow = validationParameters.TimeProvider.GetUtcNow().UtcDateTime;
-            if (notBefore.HasValue && (notBefore.Value > DateTimeUtil.Add(utcNow, validationParameters.ClockSkew)))
+            if (status == TokenValidationStatusFlags.NotYetValid)
             {
                 SecurityTokenNotYetValidException ex = new SecurityTokenNotYetValidException(LogHelper.FormatInvariant(LogMessages.IDX10222, LogHelper.MarkAsNonPII(notBefore.Value), LogHelper.MarkAsNonPII(utcNow)))
                 {
@@ -64,7 +64,7 @@ namespace Microsoft.IdentityModel.Tokens
                 throw LogHelper.LogExceptionMessage(ex);
             }
 
-            if (expires.HasValue && (expires.Value < DateTimeUtil.Add(utcNow, validationParameters.ClockSkew.Negate())))
+            if (status == TokenValidationStatusFlags.Expired)
             {
                 SecurityTokenExpiredException ex = new SecurityTokenExpiredException(LogHelper.FormatInvariant(LogMessages.IDX10223, LogHelper.MarkAsNonPII(expires.Value), LogHelper.MarkAsNonPII(utcNow)))
                 {

@@ -1,4 +1,10 @@
 const Microsoft.IdentityModel.Tokens.AppContextSwitches.UseCapitalizedXMLTypeAttrSwitch = "Switch.Microsoft.IdentityModel.UseCapitalizedXMLTypeAttr" -> string
+static Microsoft.IdentityModel.Tokens.Validators.ValidateIssuerWithConfiguration(string issuer, Microsoft.IdentityModel.Tokens.SecurityToken securityToken, Microsoft.IdentityModel.Tokens.TokenValidationParameters validationParameters, Microsoft.IdentityModel.Tokens.BaseConfiguration configuration) -> string
+static Microsoft.IdentityModel.Tokens.Validators.IsAlgorithmAllowed(string algorithm, Microsoft.IdentityModel.Tokens.TokenValidationParameters parameters) -> bool
+static Microsoft.IdentityModel.Tokens.Validators.IsTokenTypeAllowed(string type, Microsoft.IdentityModel.Tokens.TokenValidationParameters parameters) -> bool
+static Microsoft.IdentityModel.Tokens.Validators.IsIssuerAllowed(string issuer, Microsoft.IdentityModel.Tokens.TokenValidationParameters parameters, Microsoft.IdentityModel.Tokens.BaseConfiguration configuration, bool logInvalidEntries = false) -> bool
+static Microsoft.IdentityModel.Tokens.Validators.GetAudienceValidationStatus(System.Collections.Generic.IEnumerable<string> audiences, Microsoft.IdentityModel.Tokens.TokenValidationParameters parameters) -> Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags
+static Microsoft.IdentityModel.Tokens.Validators.GetLifetimeValidationStatus(System.DateTime? notBefore, System.DateTime? expires, Microsoft.IdentityModel.Tokens.TokenValidationParameters parameters, out System.DateTime utcNow) -> Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags
 const Microsoft.IdentityModel.Tokens.LogMessages.IDX10278 = "IDX10278: Unable to retrieve configuration from authority: '{0}'. \nProceeding with token decryption in case the relevant properties have been set manually on the TokenValidationParameters. Exception caught: \n {1}. See https://aka.ms/validate-using-configuration-manager for additional information." -> string
 static Microsoft.IdentityModel.Tokens.AppContextSwitches.UseCapitalizedXMLTypeAttr.get -> bool
 const Microsoft.IdentityModel.Telemetry.TelemetryConstants.BlockingTypeTag = "Blocking" -> string

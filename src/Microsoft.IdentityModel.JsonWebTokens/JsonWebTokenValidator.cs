@@ -59,14 +59,16 @@ namespace Microsoft.IdentityModel.JsonWebTokens
         /// Validates a JWS or a JWE synchronously against the settings captured at construction.
         /// </summary>
         /// <param name="token">The token in compact serialization format.</param>
-        /// <returns>A result whose <see cref="TokenValidationResult.IsValid"/> must be checked before using its claims.</returns>
+        /// <returns>A value result whose <see cref="JsonWebTokenValidationResult.IsValid"/> must be checked before using its claims.</returns>
         /// <remarks>
-        /// Expected token rejections are returned through <see cref="TokenValidationResult.Exception"/>.
+        /// Expected token rejections are returned as <see cref="TokenValidationStatusFlags"/>, without exception objects.
+        /// Validation rules do not throw for rejection. Parser and cryptographic adapters translate expected backend
+        /// exceptions into statuses; unexpected provider faults and runtime failures may still propagate.
         /// No asynchronous validation or configuration acquisition is invoked, including for actor tokens.
         /// Actor validation is limited to 32 nested tokens. This initial implementation reuses the existing
         /// string-based parser and result types; it does not promise allocation-free validation.
         /// </remarks>
-        public TokenValidationResult ValidateToken(ReadOnlySpan<char> token)
+        public JsonWebTokenValidationResult ValidateToken(ReadOnlySpan<char> token)
         {
             return _handler.ValidateTokenLocally(token, _validationParameters);
         }

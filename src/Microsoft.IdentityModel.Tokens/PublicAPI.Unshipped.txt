@@ -1,4 +1,26 @@
 #nullable enable
+Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags
+Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags.NoError = 0 -> Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags
+Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags.NotValidated = 1 -> Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags
+Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags.MalformedToken = 2 -> Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags
+Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags.TokenTooLarge = 4 -> Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags
+Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags.UnsignedToken = 8 -> Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags
+Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags.AlgorithmNotAllowed = 16 -> Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags
+Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags.SigningKeyNotFound = 32 -> Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags
+Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags.InvalidSignature = 64 -> Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags
+Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags.InvalidSigningKey = 128 -> Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags
+Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags.InvalidIssuer = 256 -> Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags
+Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags.InvalidAudience = 512 -> Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags
+Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags.MissingExpiration = 1024 -> Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags
+Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags.Expired = 2048 -> Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags
+Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags.NotYetValid = 4096 -> Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags
+Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags.InvalidLifetime = 8192 -> Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags
+Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags.InvalidTokenType = 16384 -> Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags
+Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags.DecryptionFailed = 32768 -> Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags
+Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags.DecompressionFailed = 65536 -> Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags
+Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags.InvalidActor = 131072 -> Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags
+Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags.ActorNestingTooDeep = 262144 -> Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags
+Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags.CryptographicFailure = 524288 -> Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags
 const Microsoft.IdentityModel.Tokens.Experimental.ValidationParameters.DefaultAuthenticationType = "AuthenticationTypes.Federation" -> string!
 const Microsoft.IdentityModel.Tokens.Experimental.ValidationParameters.DefaultMaximumTokenSizeInBytes = 256000 -> int
 Microsoft.IdentityModel.Telemetry.CryptoTelemetry

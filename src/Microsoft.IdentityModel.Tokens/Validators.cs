@@ -46,7 +46,7 @@ namespace Microsoft.IdentityModel.Tokens
                 return;
             }
 
-            if (validationParameters.ValidAlgorithms != null && validationParameters.ValidAlgorithms.Any() && !validationParameters.ValidAlgorithms.Contains(algorithm, StringComparer.Ordinal))
+            if (!IsAlgorithmAllowed(algorithm, validationParameters))
             {
                 SecurityTokenInvalidAlgorithmException ex = new SecurityTokenInvalidAlgorithmException(LogHelper.FormatInvariant(LogMessages.IDX10696, LogHelper.MarkAsNonPII(algorithm)))
                 {
@@ -392,43 +392,12 @@ namespace Microsoft.IdentityModel.Tokens
                 throw LogHelper.LogExceptionMessage(noValidIssuerException);
             }
 
-            if (configuration != null)
-            {
-                if (string.Equals(configuration.Issuer, issuer))
-                {
-                    if (LogHelper.IsEnabled(EventLogLevel.Informational))
-                        LogHelper.LogInformation(LogMessages.IDX10236, LogHelper.MarkAsNonPII(issuer));
-
-                    return issuer;
-                }
-            }
-
-            if (string.Equals(validationParameters.ValidIssuer, issuer))
+            if (IsIssuerAllowed(issuer, validationParameters, configuration, logInvalidEntries: true))
             {
                 if (LogHelper.IsEnabled(EventLogLevel.Informational))
                     LogHelper.LogInformation(LogMessages.IDX10236, LogHelper.MarkAsNonPII(issuer));
 
                 return issuer;
-            }
-
-            if (validationParameters.ValidIssuers != null)
-            {
-                foreach (string str in validationParameters.ValidIssuers)
-                {
-                    if (string.IsNullOrEmpty(str))
-                    {
-                        LogHelper.LogInformation(LogMessages.IDX10262);
-                        continue;
-                    }
-
-                    if (string.Equals(str, issuer))
-                    {
-                        if (LogHelper.IsEnabled(EventLogLevel.Informational))
-                            LogHelper.LogInformation(LogMessages.IDX10236, LogHelper.MarkAsNonPII(issuer));
-
-                        return issuer;
-                    }
-                }
             }
 
             SecurityTokenInvalidIssuerException ex = new SecurityTokenInvalidIssuerException(
@@ -743,7 +712,7 @@ namespace Microsoft.IdentityModel.Tokens
                 throw LogHelper.LogExceptionMessage(ex);
             }
 
-            if (!validationParameters.ValidTypes.Contains(type, StringComparer.Ordinal))
+            if (!IsTokenTypeAllowed(type, validationParameters))
             {
                 SecurityTokenInvalidTypeException ex = new SecurityTokenInvalidTypeException(LogHelper.FormatInvariant(LogMessages.IDX10257, LogHelper.MarkAsNonPII(type), Utility.SerializeAsSingleCommaDelimitedString(validationParameters.ValidTypes)))
                 {
