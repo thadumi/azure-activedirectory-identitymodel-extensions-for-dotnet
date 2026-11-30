@@ -1480,7 +1480,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
             return UnwrapContentEncryptionKeys(jwtToken, validationParameters, ResolveContentEncryptionKeys(jwtToken, validationParameters, configuration));
         }
 
-        private IEnumerable<SecurityKey> ResolveContentEncryptionKeys(JsonWebToken jwtToken, TokenValidationParameters validationParameters, BaseConfiguration configuration)
+        private IEnumerable<SecurityKey> ResolveContentEncryptionKeys(JsonWebToken jwtToken, TokenValidationParameters validationParameters, BaseConfiguration configuration, bool includeEncodedToken = true)
         {
             IEnumerable<SecurityKey> keys = null;
 
@@ -1489,11 +1489,11 @@ namespace Microsoft.IdentityModel.JsonWebTokens
             // If no key found in TVP, we'll check the configuration.
             if (validationParameters.TokenDecryptionKeyResolver != null)
             {
-                keys = validationParameters.TokenDecryptionKeyResolver(jwtToken.EncodedToken, jwtToken, jwtToken.Kid, validationParameters);
+                keys = validationParameters.TokenDecryptionKeyResolver(includeEncodedToken ? jwtToken.EncodedToken : null, jwtToken, jwtToken.Kid, validationParameters);
             }
             else
             {
-                var key = ResolveTokenDecryptionKey(jwtToken.EncodedToken, jwtToken, validationParameters);
+                var key = ResolveTokenDecryptionKey(includeEncodedToken ? jwtToken.EncodedToken : null, jwtToken, validationParameters);
                 if (key != null)
                 {
                     if (LogHelper.IsEnabled(EventLogLevel.Informational))
@@ -1580,7 +1580,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                             jwtToken.TryGetHeaderValue(JwtHeaderParameterNames.Apv, out string apv);
                             SecurityKey kdf = ecdhKeyExchangeProvider.GenerateKdf(apu, apv);
                             var kwp = key.CryptoProviderFactory.CreateKeyWrapProviderForUnwrap(kdf, ecdhKeyExchangeProvider.GetEncryptionAlgorithm());
-                            var unwrappedKey = kwp.UnwrapKey(Base64UrlEncoder.DecodeBytes(jwtToken.EncryptedKey));
+                            var unwrappedKey = kwp.UnwrapKey(jwtToken.EncryptedKeyBytes);
                             unwrappedKeys.Add(new SymmetricSecurityKey(unwrappedKey));
                         }
                         else

@@ -65,16 +65,34 @@ namespace Microsoft.IdentityModel.JsonWebTokens
         /// Validation rules do not throw for rejection. Parser and cryptographic adapters translate expected backend
         /// exceptions into statuses; unexpected provider faults and runtime failures may still propagate.
         /// No asynchronous validation or configuration acquisition is invoked, including for actor tokens.
-        /// Actor validation is limited to 32 nested tokens. This initial implementation reuses the existing
-        /// string-based parser and result types; it does not promise allocation-free validation.
+        /// Actor validation is limited to 32 nested tokens. The input memory must remain usable and unmodified
+        /// while any returned token is in use. Parsing and cryptographic buffers still allocate;
+        /// memory-backed input does not imply allocation-free validation.
         /// Claim requirements remain those of the enabled built-in checks; sub, jti, and future iat values are not validated.
         /// Critical-header extensions, replay/revocation checks, and custom validation callbacks are not evaluated by this core.
         /// Existing JWE backends may conceal provider or key-unwrapping failures behind DecryptionFailed;
         /// the validator does not infer a more specific cause from exception messages.
         /// </remarks>
-        public JsonWebTokenValidationResult ValidateToken(ReadOnlySpan<char> token)
+        public JsonWebTokenValidationResult ValidateToken(ReadOnlyMemory<char> token)
         {
             return _handler.ValidateTokenLocally(token, _validationParameters);
+        }
+
+        /// <summary>Validates a compact token using its string-backed memory without copying the input.</summary>
+        /// <param name="token">The token in compact serialization format.</param>
+        /// <returns>A result whose IsValid property must be checked before using its claims.</returns>
+        public JsonWebTokenValidationResult ValidateToken(string token) => ValidateToken(token.AsMemory());
+
+        /// <summary>Validates a compact token after copying the span into owned character memory.</summary>
+        /// <param name="token">The token in compact serialization format.</param>
+        /// <returns>A result whose IsValid property must be checked before using its claims.</returns>
+        /// <remarks>A span cannot be retained by the returned token. Prefer the string or ReadOnlyMemory overload to avoid this input copy.</remarks>
+        public JsonWebTokenValidationResult ValidateToken(ReadOnlySpan<char> token)
+        {
+            if (token.Length > _handler.MaximumTokenSizeInBytes)
+                return new JsonWebTokenValidationResult(TokenValidationStatusFlags.TokenTooLarge);
+
+            return ValidateToken(token.ToArray().AsMemory());
         }
 
         private static void ValidateParameters(TokenValidationParameters parameters, HashSet<TokenValidationParameters> ancestors)

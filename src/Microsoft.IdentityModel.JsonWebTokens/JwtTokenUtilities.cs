@@ -220,6 +220,11 @@ namespace Microsoft.IdentityModel.JsonWebTokens
         /// <returns>The decompressed JWT token.</returns>
         internal static string DecompressToken(byte[] tokenBytes, string algorithm, int maximumDeflateSize)
         {
+            return Encoding.UTF8.GetString(DecompressTokenBytes(tokenBytes, algorithm, maximumDeflateSize));
+        }
+
+        internal static byte[] DecompressTokenBytes(byte[] tokenBytes, string algorithm, int maximumDeflateSize)
+        {
             if (tokenBytes == null)
                 throw LogHelper.LogArgumentNullException(nameof(tokenBytes));
 
@@ -233,7 +238,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
 
             var decompressedBytes = compressionProvider.Decompress(tokenBytes);
 
-            return decompressedBytes != null ? Encoding.UTF8.GetString(decompressedBytes) : throw LogHelper.LogExceptionMessage(new SecurityTokenDecompressionFailedException(GetIDX10679LogMessage(algorithm)));
+            return decompressedBytes ?? throw LogHelper.LogExceptionMessage(new SecurityTokenDecompressionFailedException(GetIDX10679LogMessage(algorithm)));
         }
 
         private static string GetIDX10679LogMessage(string algorithm)
@@ -253,6 +258,29 @@ namespace Microsoft.IdentityModel.JsonWebTokens
             TokenValidationParameters validationParameters,
             JwtTokenDecryptionParameters decryptionParameters)
         {
+            byte[] decryptedTokenBytes = DecryptJwtTokenBytes(securityToken, validationParameters, decryptionParameters);
+            string zipAlgorithm = decryptionParameters.Zip;
+            try
+            {
+                if (string.IsNullOrEmpty(zipAlgorithm))
+                    return Encoding.UTF8.GetString(decryptedTokenBytes);
+
+                return decryptionParameters.DecompressionFunction(decryptedTokenBytes, zipAlgorithm, decryptionParameters.MaximumDeflateSize);
+            }
+            catch (Exception ex)
+            {
+                throw LogHelper.LogExceptionMessage(
+                    new SecurityTokenDecompressionFailedException(
+                        GetIDX10679LogMessage(zipAlgorithm),
+                        ex));
+            }
+        }
+
+        internal static byte[] DecryptJwtTokenBytes(
+            SecurityToken securityToken,
+            TokenValidationParameters validationParameters,
+            JwtTokenDecryptionParameters decryptionParameters)
+        {
             if (validationParameters == null)
                 throw LogHelper.LogArgumentNullException(nameof(validationParameters));
 
@@ -266,7 +294,6 @@ namespace Microsoft.IdentityModel.JsonWebTokens
             // keep track of exceptions thrown, keys that were tried
             StringBuilder exceptionStrings = null;
             StringBuilder keysAttempted = null;
-            string zipAlgorithm = null;
             foreach (SecurityKey key in decryptionParameters.Keys)
             {
                 var cryptoProviderFactory = validationParameters.CryptoProviderFactory ?? key.CryptoProviderFactory;
@@ -302,7 +329,6 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                         decryptionParameters.InitializationVectorBytes,
                         decryptionParameters.AuthenticationTagBytes);
 
-                    zipAlgorithm = decryptionParameters.Zip;
                     decryptionSucceeded = true;
                     break;
                 }
@@ -317,20 +343,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
 
             ValidateDecryption(decryptionParameters, decryptionSucceeded, algorithmNotSupportedByCryptoProvider, exceptionStrings, keysAttempted);
 
-            try
-            {
-                if (string.IsNullOrEmpty(zipAlgorithm))
-                    return Encoding.UTF8.GetString(decryptedTokenBytes);
-
-                return decryptionParameters.DecompressionFunction(decryptedTokenBytes, zipAlgorithm, decryptionParameters.MaximumDeflateSize);
-            }
-            catch (Exception ex)
-            {
-                throw LogHelper.LogExceptionMessage(
-                    new SecurityTokenDecompressionFailedException(
-                        GetIDX10679LogMessage(zipAlgorithm),
-                        ex));
-            }
+            return decryptedTokenBytes;
         }
 
         private static void ValidateDecryption(JwtTokenDecryptionParameters decryptionParameters, bool decryptionSucceeded, bool algorithmNotSupportedByCryptoProvider, StringBuilder exceptionStrings, StringBuilder keysAttempted)

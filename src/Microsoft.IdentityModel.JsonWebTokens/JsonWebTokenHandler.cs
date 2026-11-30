@@ -387,7 +387,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
             return JwtTokenUtilities.DecryptJwtToken(jwtToken, validationParameters, decryptionParameters);
         }
 
-        private JwtTokenDecryptionParameters CreateJwtTokenDecryptionParameters(JsonWebToken jwtToken, IEnumerable<SecurityKey> keys)
+        private JwtTokenDecryptionParameters CreateJwtTokenDecryptionParameters(JsonWebToken jwtToken, IEnumerable<SecurityKey> keys, bool includeEncodedToken = true)
         {
             return new JwtTokenDecryptionParameters
             {
@@ -396,7 +396,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                 CipherTextBytes = jwtToken.CipherTextBytes,
                 DecompressionFunction = JwtTokenUtilities.DecompressToken,
                 Enc = jwtToken.Enc,
-                EncodedToken = jwtToken.EncodedToken,
+                EncodedToken = includeEncodedToken ? jwtToken.EncodedToken : null,
                 HeaderAsciiBytes = jwtToken.HeaderAsciiBytes,
                 InitializationVectorBytes = jwtToken.InitializationVectorBytes,
                 MaximumDeflateSize = MaximumTokenSizeInBytes,

@@ -29,7 +29,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
         private string _encryptedKey;
         private string _initializationVector;
         private List<string> _audiences;
-        private readonly ReadOnlyMemory<char> _encodedTokenMemory;
+        private ReadOnlyMemory<char> _encodedTokenMemory;
 
         #region properties relating to the header
         // when constructing a JWT, these properties, when found, will be set
@@ -132,8 +132,6 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                 throw LogHelper.LogExceptionMessage(new ArgumentNullException(nameof(encodedTokenMemory)));
 
             ReadToken(encodedTokenMemory);
-
-            _encodedTokenMemory = encodedTokenMemory;
         }
 
         /// <summary>
@@ -161,8 +159,6 @@ namespace Microsoft.IdentityModel.JsonWebTokens
             TryReadJwtClaim = tryReadJwtClaim;
 
             ReadToken(encodedTokenMemory);
-
-            _encodedTokenMemory = encodedTokenMemory;
         }
 
         /// <summary>
@@ -417,7 +413,12 @@ namespace Microsoft.IdentityModel.JsonWebTokens
             get
             {
                 if (_encryptedKey == null)
-                    _encryptedKey = EncryptedKeyBytes == null ? string.Empty : UTF8Encoding.UTF8.GetString(EncryptedKeyBytes);
+                {
+                    if (EncryptedKeyBytes == null)
+                        _encryptedKey = string.Empty;
+                    else
+                        _encryptedKey = EncodedTokenMemory.IsEmpty ? UTF8Encoding.UTF8.GetString(EncryptedKeyBytes) : EncodedTokenMemory.Slice(Dot1 + 1, Dot2 - Dot1 - 1).ToString();
+                }
 
                 return _encryptedKey;
             }
@@ -503,6 +504,8 @@ namespace Microsoft.IdentityModel.JsonWebTokens
 
         internal JsonClaimSet Header { get; set; }
 
+        internal ReadOnlyMemory<char> EncodedTokenMemory => _encodedTokenMemory.IsEmpty ? _encodedToken.AsMemory() : _encodedTokenMemory;
+
         internal byte[] HeaderAsciiBytes { get; set; }
 
         internal byte[] InitializationVectorBytes { get; set; }
@@ -578,6 +581,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
         /// <exception cref="SecurityTokenMalformedException">Thrown if <paramref name="encodedTokenMemory"/> has more than 4 dots.</exception>
         internal void ReadToken(ReadOnlyMemory<char> encodedTokenMemory)
         {
+            _encodedTokenMemory = encodedTokenMemory;
             // JWT must have 2 dots for JWS or 4 dots for JWE (a.b.c.d.e)
             ReadOnlySpan<char> encodedTokenSpan = encodedTokenMemory.Span;
 
@@ -687,7 +691,6 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                 if (!encryptedKeyBytes.IsEmpty)
                 {
                     EncryptedKeyBytes = Base64UrlEncoder.Decode(encryptedKeyBytes);
-                    _encryptedKey = encryptedKeyBytes.ToString();
                 }
                 else
                 {

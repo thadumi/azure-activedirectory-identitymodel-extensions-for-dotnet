@@ -2,6 +2,8 @@ const Microsoft.IdentityModel.JsonWebTokens.JwtRegisteredClaimNames.Act = "act" 
 Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenValidator
 Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenValidator.JsonWebTokenValidator(Microsoft.IdentityModel.Tokens.TokenValidationParameters validationParameters, int maximumTokenSizeInBytes = 256000) -> void
 Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenValidator.ValidateToken(System.ReadOnlySpan<char> token) -> Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenValidationResult
+Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenValidator.ValidateToken(System.ReadOnlyMemory<char> token) -> Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenValidationResult
+Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenValidator.ValidateToken(string token) -> Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenValidationResult
 Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenValidationResult
 Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenValidationResult.Claims.get -> System.Collections.Generic.IDictionary<string, object>
 Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenValidationResult.ClaimsIdentity.get -> System.Security.Claims.ClaimsIdentity

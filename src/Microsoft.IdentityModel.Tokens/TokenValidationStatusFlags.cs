@@ -7,23 +7,31 @@ using System.Diagnostics.CodeAnalysis;
 namespace Microsoft.IdentityModel.Tokens
 {
     /// <summary>
-    /// Machine-readable failure reasons from token validation.
-    /// </summary>
-    /// <remarks>
-    /// Names use Missing* or *NotFound when an expected artifact is absent, and Invalid* when a
-    /// present artifact is rejected. MalformedToken describes input that cannot be parsed for validation.
-    /// Validation stops at the first rejection; flags do not imply that every check ran.
-    /// InvalidActor adds context to the underlying rejection, for example InvalidActor | Expired.
+    /// Failure reasons from token validation.
+    /// Each flag represents a distinct failure reason, and multiple flags can be combined to indicate compound failures.
     /// Category masks classify failures; they do not prescribe retries, token refresh, or key acquisition.
+    ///
     /// Always check the result's IsValid property: NoError alone does not establish that validation ran.
-    /// </remarks>
+    /// 
+    /// Based ont the implementation, the validation can stop at the first rejection;
+    /// therefore flags do not imply that every check ran.
+    /// 
+    /// InvalidActor adds context to the underlying rejection, for example InvalidActor | Expired.
+    /// 
+    /// Names use Missing* or *NotFound when an expected artifact is absent,
+    /// and Invalid* when a present artifact is rejected. 
+    /// MalformedToken describes input that cannot be parsed for validation.
+    /// </summary>
+    ///
     [CLSCompliant(false)]
     [Flags]
     [SuppressMessage("Design", "CA1028:Enum Storage should be Int32", Justification = "The failure bitmask intentionally reserves 64 unsigned bits for validation flags.")]
     public enum TokenValidationStatusFlags : ulong
     {
         /// <summary>
-        /// No validation failures have been recorded. This does not indicate whether validation has run.
+        /// No validation failures have been recorded.
+        /// This does not indicate whether validation has run successfully.
+        /// For it you need to use "IsValid" on the validation result.
         /// </summary>
         NoError = 0,
 

@@ -8,7 +8,10 @@ const Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenValidator.MaximumActorDe
 const Microsoft.IdentityModel.JsonWebTokens.LogMessages.IDX14319 = "IDX14319: JsonWebTokenValidator does not support '{0}'. Supply local validation data, or use JsonWebTokenHandler for orchestration and custom callbacks." -> string
 const Microsoft.IdentityModel.JsonWebTokens.LogMessages.IDX14320 = "IDX14320: Actor token validation exceeds the maximum nesting depth of 32." -> string
 const Microsoft.IdentityModel.JsonWebTokens.LogMessages.IDX14321 = "IDX14321: Actor validation parameters must be acyclic and contain at most 32 nested parameter sets." -> string
-Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenHandler.ValidateTokenLocally(System.ReadOnlySpan<char> token, Microsoft.IdentityModel.Tokens.TokenValidationParameters parameters, int actorDepth = 0) -> Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenValidationResult
+Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenHandler.ValidateTokenLocally(System.ReadOnlyMemory<char> token, Microsoft.IdentityModel.Tokens.TokenValidationParameters parameters, int actorDepth = 0) -> Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenValidationResult
+Microsoft.IdentityModel.JsonWebTokens.JsonWebToken.EncodedTokenMemory.get -> System.ReadOnlyMemory<char>
+static Microsoft.IdentityModel.JsonWebTokens.JwtTokenUtilities.DecryptJwtTokenBytes(Microsoft.IdentityModel.Tokens.SecurityToken securityToken, Microsoft.IdentityModel.Tokens.TokenValidationParameters validationParameters, Microsoft.IdentityModel.JsonWebTokens.JwtTokenDecryptionParameters decryptionParameters) -> byte[]
+static Microsoft.IdentityModel.JsonWebTokens.JwtTokenUtilities.DecompressTokenBytes(byte[] tokenBytes, string algorithm, int maximumDeflateSize) -> byte[]
 Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenValidationResult.JsonWebTokenValidationResult(Microsoft.IdentityModel.Tokens.TokenValidationStatusFlags statusFlags, Microsoft.IdentityModel.JsonWebTokens.JsonWebToken failedToken = null) -> void
 Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenValidationResult.JsonWebTokenValidationResult(Microsoft.IdentityModel.Tokens.TokenValidationResult validatedResult) -> void
 Microsoft.IdentityModel.JsonWebTokens.JsonWebTokenValidationResult.ValidatedResult.get -> Microsoft.IdentityModel.Tokens.TokenValidationResult

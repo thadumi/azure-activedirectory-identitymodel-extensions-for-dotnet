@@ -3,18 +3,43 @@
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using Microsoft.IdentityModel.Logging;
 
 namespace Microsoft.IdentityModel.Tokens
 {
     public static partial class Validators
     {
-        internal static bool IsAlgorithmAllowed(string algorithm, TokenValidationParameters parameters) =>
-            parameters.ValidAlgorithms == null || !parameters.ValidAlgorithms.Any() || parameters.ValidAlgorithms.Contains(algorithm, StringComparer.Ordinal);
+        internal static bool IsAlgorithmAllowed(string algorithm, TokenValidationParameters parameters)
+        {
+            if (parameters.ValidAlgorithms == null)
+                return true;
 
-        internal static bool IsTokenTypeAllowed(string type, TokenValidationParameters parameters) =>
-            parameters.ValidTypes == null || !parameters.ValidTypes.Any() || (!string.IsNullOrEmpty(type) && parameters.ValidTypes.Contains(type, StringComparer.Ordinal));
+            bool hasAlgorithms = false;
+            foreach (string allowed in parameters.ValidAlgorithms)
+            {
+                hasAlgorithms = true;
+                if (string.Equals(algorithm, allowed, StringComparison.Ordinal))
+                    return true;
+            }
+
+            return !hasAlgorithms;
+        }
+
+        internal static bool IsTokenTypeAllowed(string type, TokenValidationParameters parameters)
+        {
+            if (parameters.ValidTypes == null)
+                return true;
+
+            bool hasTypes = false;
+            foreach (string allowed in parameters.ValidTypes)
+            {
+                hasTypes = true;
+                if (!string.IsNullOrEmpty(type) && string.Equals(type, allowed, StringComparison.Ordinal))
+                    return true;
+            }
+
+            return !hasTypes;
+        }
 
         internal static bool IsIssuerAllowed(string issuer, TokenValidationParameters parameters, BaseConfiguration configuration, bool logInvalidEntries = false)
         {
@@ -44,7 +69,7 @@ namespace Microsoft.IdentityModel.Tokens
             return false;
         }
 
-        internal static TokenValidationStatusFlags GetAudienceValidationStatus(IEnumerable<string> audiences, TokenValidationParameters parameters)
+        internal static TokenValidationStatusFlags GetAudienceValidationStatus(IReadOnlyList<string> audiences, TokenValidationParameters parameters)
         {
             if (!parameters.ValidateAudience)
                 return TokenValidationStatusFlags.NoError;
@@ -52,16 +77,24 @@ namespace Microsoft.IdentityModel.Tokens
             if (audiences == null)
                 return TokenValidationStatusFlags.InvalidAudience;
 
-            if (!parameters.RequireAudience && !audiences.Any())
+            if (!parameters.RequireAudience && audiences.Count == 0)
                 return TokenValidationStatusFlags.NoError;
 
-            IEnumerable<string> allowed = parameters.ValidAudiences;
-            if (allowed == null)
-                allowed = new[] { parameters.ValidAudience };
-            else if (!string.IsNullOrWhiteSpace(parameters.ValidAudience))
-                allowed = allowed.Concat(new[] { parameters.ValidAudience });
+            if (parameters.ValidAudiences == null)
+                return AudienceIsValid(audiences, parameters, new[] { parameters.ValidAudience })
+                        ? TokenValidationStatusFlags.NoError
+                        : TokenValidationStatusFlags.InvalidAudience;
 
-            return AudienceIsValid(audiences, parameters, allowed) ? TokenValidationStatusFlags.NoError : TokenValidationStatusFlags.InvalidAudience;
+            if (string.IsNullOrWhiteSpace(parameters.ValidAudience))
+                return AudienceIsValid(audiences, parameters, parameters.ValidAudiences)
+                        ? TokenValidationStatusFlags.NoError
+                        : TokenValidationStatusFlags.InvalidAudience;
+
+            var allowed = new List<string>(parameters.ValidAudiences) { parameters.ValidAudience };
+
+            return AudienceIsValid(audiences, parameters, allowed)
+                    ? TokenValidationStatusFlags.NoError
+                    : TokenValidationStatusFlags.InvalidAudience;
         }
 
         internal static TokenValidationStatusFlags GetLifetimeValidationStatus(DateTime? notBefore, DateTime? expires, TokenValidationParameters parameters, out DateTime utcNow)

@@ -4,8 +4,11 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.ExceptionServices;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.IdentityModel.TestUtils;
@@ -76,7 +79,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
             var validator = new JsonWebTokenValidator(parameters);
 
             // Act
-            JsonWebTokenValidationResult actual = validator.ValidateToken(token.AsSpan());
+            JsonWebTokenValidationResult actual = validator.ValidateToken(token.AsMemory());
             TokenValidationResult expected = await handler.ValidateTokenAsync(token, parameters);
 
             // Assert
@@ -693,6 +696,177 @@ namespace Microsoft.IdentityModel.JsonWebTokens.Tests
             Assert.False(result.IsValid);
             Assert.Equal(TokenValidationStatusFlags.InvalidActor | TokenValidationStatusFlags.Expired, result.StatusFlags);
             Assert.Equal(TokenValidationStatusFlags.Expired, result.StatusFlags & TokenValidationStatusFlags.LifetimeErrors);
+        }
+
+        [Theory]
+        [InlineData(false, false, false)]
+        [InlineData(true, false, false)]
+        [InlineData(false, true, false)]
+        [InlineData(true, true, false)]
+        [InlineData(false, true, true)]
+        [InlineData(true, true, true)]
+        public void ValidateToken_PreservesSlicedInputMemoryWithoutEncodedStrings(bool arrayBacked, bool encrypted, bool compressed)
+        {
+            // Arrange
+            var descriptor = CreateDescriptor();
+            var parameters = CreateParameters();
+            if (encrypted)
+            {
+                descriptor.EncryptingCredentials = Default.SymmetricEncryptingCredentials;
+                descriptor.CompressionAlgorithm = compressed ? CompressionAlgorithms.Deflate : null;
+                parameters.TokenDecryptionKey = descriptor.EncryptingCredentials.Key;
+                parameters.ValidAlgorithms = new[] { SecurityAlgorithms.HmacSha256, descriptor.EncryptingCredentials.Enc };
+            }
+
+            string token = new JsonWebTokenHandler().CreateToken(descriptor);
+            string framed = "prefix" + token + "suffix";
+            ReadOnlyMemory<char> input = arrayBacked ? framed.ToCharArray().AsMemory(6, token.Length) : framed.AsMemory(6, token.Length);
+            var validator = new JsonWebTokenValidator(parameters);
+
+            // Act
+            JsonWebTokenValidationResult result = validator.ValidateToken(input);
+
+            // Assert
+            Assert.True(result.IsValid, result.StatusFlags.ToString());
+            Assert.Equal(input, result.SecurityToken.EncodedTokenMemory);
+            AssertNoEncodedTokenStrings(result.SecurityToken);
+            if (encrypted)
+            {
+                Assert.True(MemoryMarshal.TryGetArray(result.SecurityToken.InnerToken.EncodedTokenMemory, out _));
+                AssertNoEncodedTokenStrings(result.SecurityToken.InnerToken);
+            }
+        }
+
+        [Fact]
+        public void ValidateToken_StringOverloadKeepsOriginalStringBacking()
+        {
+            // Arrange
+            string token = new JsonWebTokenHandler().CreateToken(CreateDescriptor());
+            var validator = new JsonWebTokenValidator(CreateParameters());
+
+            // Act
+            JsonWebTokenValidationResult result = validator.ValidateToken(token);
+
+            // Assert
+            Assert.True(result.IsValid);
+            Assert.True(MemoryMarshal.TryGetString(result.SecurityToken.EncodedTokenMemory, out string backing, out int start, out int length));
+            Assert.Same(token, backing);
+            Assert.Equal(0, start);
+            Assert.Equal(token.Length, length);
+            AssertNoEncodedTokenStrings(result.SecurityToken);
+        }
+
+        [Fact]
+        public void ValidateToken_SpanOverloadOwnsItsReturnedTokenMemory()
+        {
+            // Arrange
+            string token = new JsonWebTokenHandler().CreateToken(CreateDescriptor());
+            char[] buffer = token.ToCharArray();
+            var validator = new JsonWebTokenValidator(CreateParameters());
+
+            // Act
+            JsonWebTokenValidationResult result = validator.ValidateToken(buffer.AsSpan());
+            buffer[0] = '?';
+
+            // Assert
+            Assert.True(result.IsValid);
+            Assert.True(result.SecurityToken.EncodedTokenMemory.Span.SequenceEqual(token.AsSpan()));
+            Assert.True(MemoryMarshal.TryGetArray(result.SecurityToken.EncodedTokenMemory, out ArraySegment<char> owned));
+            Assert.NotSame(buffer, owned.Array);
+            AssertNoEncodedTokenStrings(result.SecurityToken);
+        }
+
+        [Theory]
+        [InlineData("empty-allow-lists")]
+        [InlineData("audience-list")]
+        [InlineData("audience-single-fallback")]
+        [InlineData("audience-list-first")]
+        public async Task ValidateToken_ExplicitCollectionsPreserveExistingPolicy(string scenario)
+        {
+            // Arrange
+            var parameters = CreateParameters();
+            switch (scenario)
+            {
+                case "empty-allow-lists": parameters.ValidAlgorithms = Array.Empty<string>(); parameters.ValidTypes = Array.Empty<string>(); break;
+                case "audience-list": parameters.ValidAudience = null; parameters.ValidAudiences = new[] { "other", "audience" }; break;
+                case "audience-single-fallback": parameters.ValidAudiences = new[] { "other" }; break;
+                case "audience-list-first": parameters.ValidAudience = "other"; parameters.ValidAudiences = new[] { "audience" }; break;
+            }
+
+            var handler = new JsonWebTokenHandler();
+            string token = handler.CreateToken(CreateDescriptor());
+            var validator = new JsonWebTokenValidator(parameters);
+
+            // Act
+            JsonWebTokenValidationResult result = validator.ValidateToken(token.AsMemory());
+            TokenValidationResult expected = await handler.ValidateTokenAsync(token, parameters);
+
+            // Assert
+            Assert.True(expected.IsValid);
+            Assert.True(result.IsValid, result.StatusFlags.ToString());
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ValidateToken_ExplicitKeyCollectionsPreserveFallback(bool encrypted)
+        {
+            // Arrange
+            var descriptor = CreateDescriptor();
+            var parameters = CreateParameters();
+            parameters.IssuerSigningKey = null;
+            parameters.IssuerSigningKeys = new SecurityKey[] { null, Default.SymmetricEncryptionKey256_2, Default.SymmetricSigningKey };
+            var signingKey = new SymmetricSecurityKey(((SymmetricSecurityKey)descriptor.SigningCredentials.Key).Key) { KeyId = "unmatched-signing-key" };
+            descriptor.SigningCredentials = new SigningCredentials(signingKey, SecurityAlgorithms.HmacSha256);
+            if (encrypted)
+            {
+                var encryptionKey = new SymmetricSecurityKey(Default.SymmetricEncryptionKey256.Key) { KeyId = "unmatched-decryption-key" };
+                descriptor.EncryptingCredentials = new EncryptingCredentials(encryptionKey, JwtConstants.DirectKeyUseAlg, SecurityAlgorithms.Aes128CbcHmacSha256);
+                parameters.TokenDecryptionKeys = new SecurityKey[] { null, Default.SymmetricEncryptionKey256_2, Default.SymmetricEncryptionKey256 };
+                parameters.ValidAlgorithms = new[] { SecurityAlgorithms.HmacSha256, descriptor.EncryptingCredentials.Enc };
+            }
+
+            string token = new JsonWebTokenHandler().CreateToken(descriptor);
+            var validator = new JsonWebTokenValidator(parameters);
+
+            // Act
+            JsonWebTokenValidationResult result = validator.ValidateToken(token.AsMemory());
+
+            // Assert
+            Assert.True(result.IsValid, result.StatusFlags.ToString());
+            AssertNoEncodedTokenStrings(result.SecurityToken);
+        }
+
+        [Fact]
+        public void ValidateToken_InvalidAuthenticatedDeflateReturnsDecompressionFailure()
+        {
+            // Arrange
+            var key = Default.SymmetricEncryptionKey256;
+            string header = Base64UrlEncoder.Encode("{\"alg\":\"dir\",\"enc\":\"A128CBC-HS256\",\"zip\":\"DEF\"}");
+            string token;
+            using (AuthenticatedEncryptionProvider provider = key.CryptoProviderFactory.CreateAuthenticatedEncryptionProvider(key, SecurityAlgorithms.Aes128CbcHmacSha256))
+            {
+                var encrypted = provider.Encrypt(new byte[] { 0x07 }, Encoding.ASCII.GetBytes(header));
+                token = string.Join(".", header, string.Empty, Base64UrlEncoder.Encode(encrypted.IV), Base64UrlEncoder.Encode(encrypted.Ciphertext), Base64UrlEncoder.Encode(encrypted.AuthenticationTag));
+            }
+
+            var parameters = CreateParameters();
+            parameters.TokenDecryptionKey = key;
+            parameters.ValidAlgorithms = new[] { SecurityAlgorithms.HmacSha256, SecurityAlgorithms.Aes128CbcHmacSha256 };
+            var validator = new JsonWebTokenValidator(parameters);
+
+            // Act
+            JsonWebTokenValidationResult result = validator.ValidateToken(token.AsMemory());
+
+            // Assert
+            Assert.False(result.IsValid);
+            Assert.Equal(TokenValidationStatusFlags.DecompressionFailed, result.StatusFlags);
+        }
+
+        private static void AssertNoEncodedTokenStrings(JsonWebToken token)
+        {
+            foreach (string field in new[] { "_encodedToken", "_encodedHeader", "_encodedPayload", "_encodedSignature" })
+                Assert.Null(typeof(JsonWebToken).GetField(field, BindingFlags.Instance | BindingFlags.NonPublic).GetValue(token));
         }
 
         private sealed class ThrowingCryptoProviderFactory : CryptoProviderFactory

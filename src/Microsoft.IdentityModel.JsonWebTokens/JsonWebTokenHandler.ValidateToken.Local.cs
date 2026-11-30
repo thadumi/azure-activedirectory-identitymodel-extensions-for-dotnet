@@ -3,7 +3,7 @@
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
+using System.IO;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
@@ -15,7 +15,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
     public partial class JsonWebTokenHandler
     {
         // Only JsonWebTokenValidator supplies the snapshotted, acquisition-free parameters used here.
-        internal JsonWebTokenValidationResult ValidateTokenLocally(ReadOnlySpan<char> token, TokenValidationParameters parameters, int actorDepth = 0)
+        internal JsonWebTokenValidationResult ValidateTokenLocally(ReadOnlyMemory<char> token, TokenValidationParameters parameters, int actorDepth = 0)
         {
             if (token.IsEmpty)
                 return LocalFailure(TokenValidationStatusFlags.MalformedToken, null, parameters);
@@ -36,14 +36,14 @@ namespace Microsoft.IdentityModel.JsonWebTokens
             if (!Validators.IsAlgorithmAllowed(data.Token.Enc, parameters))
                 return LocalFailure(TokenValidationStatusFlags.AlgorithmNotAllowed, data.Token, parameters);
 
-            status = DecryptLocalToken(data.Token, parameters, out string plaintext);
+            status = DecryptLocalToken(data.Token, parameters, out ReadOnlyMemory<char> plaintext);
             if (status != TokenValidationStatusFlags.NoError)
                 return LocalFailure(status, data.Token, parameters);
 
             if (plaintext.Length > MaximumTokenSizeInBytes)
                 return LocalFailure(TokenValidationStatusFlags.TokenTooLarge, data.Token, parameters);
 
-            status = ReadLocalToken(plaintext.AsSpan(), out LocalTokenData inner);
+            status = ReadLocalToken(plaintext, out LocalTokenData inner);
             if (status != TokenValidationStatusFlags.NoError)
                 return LocalFailure(status, data.Token, parameters);
 
@@ -84,7 +84,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
 
             if (parameters.ValidateActor && !string.IsNullOrWhiteSpace(data.Actor))
             {
-                JsonWebTokenValidationResult actor = ValidateTokenLocally(data.Actor.AsSpan(), parameters.ActorValidationParameters ?? parameters, actorDepth + 1);
+                JsonWebTokenValidationResult actor = ValidateTokenLocally(data.Actor.AsMemory(), parameters.ActorValidationParameters ?? parameters, actorDepth + 1);
                 if (!actor.IsValid)
                     return LocalFailure(TokenValidationStatusFlags.InvalidActor | actor.StatusFlags, data.Token, parameters);
             }
@@ -111,18 +111,19 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                 return TokenValidationStatusFlags.AlgorithmNotAllowed;
 
             SecurityKey matchingKey = JwtTokenUtilities.ResolveTokenSigningKey(data.Kid, data.X5t, parameters, null);
-            IEnumerable<SecurityKey> keys;
+            IReadOnlyList<SecurityKey> keys;
             if (matchingKey != null)
                 keys = new[] { matchingKey };
             else if (parameters.TryAllIssuerSigningKeys)
-                keys = JwtTokenUtilities.ConcatSigningKeys(parameters);
+                keys = new List<SecurityKey>(JwtTokenUtilities.ConcatSigningKeys(parameters));
             else
                 return TokenValidationStatusFlags.SigningKeyNotFound;
 
             TokenValidationStatusFlags failure = TokenValidationStatusFlags.NoError;
-            byte[] message = Encoding.UTF8.GetBytes(data.Token.EncodedToken.Substring(0, data.Token.Dot2));
-            foreach (SecurityKey key in keys)
+            byte[] message = EncodeLocalSigningInput(data.Token.EncodedTokenMemory.Span.Slice(0, data.Token.Dot2));
+            for (int i = 0; i < keys.Count; i++)
             {
+                SecurityKey key = keys[i];
                 if (key == null)
                     continue;
 
@@ -149,12 +150,12 @@ namespace Microsoft.IdentityModel.JsonWebTokens
         }
 
         // These adapters are the only exception-translation boundaries. Rules above return statuses directly.
-        private static TokenValidationStatusFlags ReadLocalToken(ReadOnlySpan<char> encodedToken, out LocalTokenData data)
+        private static TokenValidationStatusFlags ReadLocalToken(ReadOnlyMemory<char> encodedToken, out LocalTokenData data)
         {
             data = default;
             try
             {
-                data.Token = new JsonWebToken(encodedToken.ToString());
+                data.Token = new JsonWebToken(encodedToken);
                 data.Algorithm = data.Token.Alg;
                 data.Kid = data.Token.Kid;
                 data.X5t = data.Token.X5t;
@@ -167,10 +168,10 @@ namespace Microsoft.IdentityModel.JsonWebTokens
                     return TokenValidationStatusFlags.NoError;
                 }
 
-                data.Signature = data.Token.IsSigned ? Base64UrlEncoder.DecodeBytes(data.Token.EncodedSignature) : Array.Empty<byte>();
+                data.Signature = data.Token.IsSigned ? Base64UrlEncoder.Decode(encodedToken.Span.Slice(data.Token.Dot2 + 1)) : Array.Empty<byte>();
                 data.Issuer = data.Token.Issuer;
                 data.HasIssuer = data.Token.HasPayloadClaim(JwtRegisteredClaimNames.Iss);
-                data.Audiences = data.Token.Audiences.ToArray();
+                data.Audiences = data.Token.Audiences as IReadOnlyList<string> ?? new List<string>(data.Token.Audiences);
                 data.HasAudience = data.Token.HasPayloadClaim(JwtRegisteredClaimNames.Aud);
                 data.Actor = data.Token.Actor;
                 data.NotBefore = data.Token.HasPayloadClaim(JwtRegisteredClaimNames.Nbf) ? data.Token.ValidFrom : (DateTime?)null;
@@ -209,24 +210,54 @@ namespace Microsoft.IdentityModel.JsonWebTokens
             }
         }
 
-        private TokenValidationStatusFlags DecryptLocalToken(JsonWebToken token, TokenValidationParameters parameters, out string plaintext)
+        private static unsafe byte[] EncodeLocalSigningInput(ReadOnlySpan<char> input)
         {
-            plaintext = null;
+            fixed (char* source = input)
+            {
+                byte[] bytes = new byte[Encoding.UTF8.GetByteCount(source, input.Length)];
+                fixed (byte* destination = bytes)
+                    Encoding.UTF8.GetBytes(source, input.Length, destination, bytes.Length);
+
+                return bytes;
+            }
+        }
+
+        private TokenValidationStatusFlags DecryptLocalToken(JsonWebToken token, TokenValidationParameters parameters, out ReadOnlyMemory<char> plaintext)
+        {
+            plaintext = default;
             try
             {
                 if (string.IsNullOrEmpty(token.Enc))
                     return TokenValidationStatusFlags.DecryptionFailed;
 
-                IEnumerable<SecurityKey> resolvedKeys = ResolveContentEncryptionKeys(token, parameters, null);
-                SecurityKey[] keys = resolvedKeys?.Where(key => key != null).ToArray();
-                if (keys == null || keys.Length == 0)
+                var keys = new List<SecurityKey>();
+                foreach (SecurityKey key in ResolveContentEncryptionKeys(token, parameters, null, includeEncodedToken: false) ?? Array.Empty<SecurityKey>())
+                {
+                    if (key != null)
+                        keys.Add(key);
+                }
+
+                if (keys.Count == 0)
                     return TokenValidationStatusFlags.DecryptionKeyNotFound;
 
-                IEnumerable<SecurityKey> contentKeys = UnwrapContentEncryptionKeys(token, parameters, keys);
-                if (!contentKeys.Any())
+                IReadOnlyList<SecurityKey> contentKeys = new List<SecurityKey>(UnwrapContentEncryptionKeys(token, parameters, keys));
+                if (contentKeys.Count == 0)
                     return TokenValidationStatusFlags.CryptographicFailure;
 
-                plaintext = JwtTokenUtilities.DecryptJwtToken(token, parameters, CreateJwtTokenDecryptionParameters(token, contentKeys));
+                byte[] bytes = JwtTokenUtilities.DecryptJwtTokenBytes(token, parameters, CreateJwtTokenDecryptionParameters(token, contentKeys, includeEncodedToken: false));
+                if (!string.IsNullOrEmpty(token.Zip))
+                {
+                    try
+                    {
+                        bytes = JwtTokenUtilities.DecompressTokenBytes(bytes, token.Zip, MaximumTokenSizeInBytes);
+                    }
+                    catch (Exception ex) when (ex is InvalidDataException || ex is IOException || ex is ArgumentException || ex is NotSupportedException || ex is SecurityTokenException || ex is FormatException)
+                    {
+                        return TokenValidationStatusFlags.DecompressionFailed;
+                    }
+                }
+
+                plaintext = Encoding.UTF8.GetChars(bytes);
                 return TokenValidationStatusFlags.NoError;
             }
             catch (SecurityTokenDecompressionFailedException)
@@ -242,6 +273,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
         private static JsonWebTokenValidationResult LocalFailure(TokenValidationStatusFlags status, JsonWebToken token, TokenValidationParameters parameters) =>
             new JsonWebTokenValidationResult(status, parameters.IncludeTokenOnFailedValidation ? token : null);
 
+        // Keeps lazy claim conversion inside ReadLocalToken rather than the status-only validation rules.
         private struct LocalTokenData
         {
             internal JsonWebToken Token;
@@ -252,7 +284,7 @@ namespace Microsoft.IdentityModel.JsonWebTokens
             internal bool HasTokenType;
             internal string Issuer;
             internal bool HasIssuer;
-            internal IEnumerable<string> Audiences;
+            internal IReadOnlyList<string> Audiences;
             internal bool HasAudience;
             internal string Actor;
             internal DateTime? NotBefore;
